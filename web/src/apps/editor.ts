@@ -1,7 +1,7 @@
 import { APIError, element, json, request, withQuery, type AppContext, type AppInstance } from '../shared'
 
 type TextDocument = { content: string; version: string }
-const fileURL = (path: string) => withQuery('/api/file', { path })
+const fileURL = (path: string, location: string) => withQuery('/api/file', { path, location })
 
 export function mount(host: HTMLElement, context: AppContext): AppInstance {
   const app = element('div', 'os-surface os-editor')
@@ -27,7 +27,7 @@ export function mount(host: HTMLElement, context: AppContext): AppInstance {
   const empty = element('div', 'os-app-empty')
   const emptyIcon = element('span', 'os-empty-glyph os-editor-empty-glyph')
   emptyIcon.setAttribute('aria-hidden', 'true')
-  empty.append(emptyIcon, element('p', '', 'Open a workspace file to edit it.'))
+  empty.append(emptyIcon, element('p', '', 'Open a file to edit it.'))
   const textarea = element('textarea', 'os-code-input')
   textarea.spellcheck = false
   textarea.autocapitalize = 'off'
@@ -43,7 +43,7 @@ export function mount(host: HTMLElement, context: AppContext): AppInstance {
   const form = element('form', 'os-dialog-body')
   const dialogTitle = element('h2', '', 'Save a copy')
   dialogTitle.id = 'os-copy-heading'
-  const copyLabel = element('label', 'os-label', 'Workspace path')
+  const copyLabel = element('label', 'os-label', 'File path')
   const copyPath = element('input', 'os-input')
   copyPath.required = true
   copyPath.autocomplete = 'off'
@@ -63,6 +63,7 @@ export function mount(host: HTMLElement, context: AppContext): AppInstance {
   host.append(app)
 
   let path = ''
+  let location = 'Workspace'
   let baseline: TextDocument | undefined
   let operation: AbortController | undefined
   let inspecting = false
@@ -76,7 +77,7 @@ export function mount(host: HTMLElement, context: AppContext): AppInstance {
     const editing = !!baseline
     const name = path.split('/').at(-1)
     title.textContent = name || 'Text Editor'
-    pathLabel.textContent = path ? `/${path}` : ''
+    pathLabel.textContent = path ? `${location}/${path}` : ''
     empty.hidden = editing
     textarea.hidden = !editing
     textarea.readOnly = busy && !dialog.open
@@ -103,14 +104,15 @@ export function mount(host: HTMLElement, context: AppContext): AppInstance {
     return !busy && (!dirty() || window.confirm('Discard your unsaved changes?'))
   }
 
-  function setFile(nextPath: string, next: TextDocument) {
+  function setFile(nextPath: string, nextLocation: string, next: TextDocument) {
     path = nextPath
+    location = nextLocation
     baseline = next
     textarea.value = next.content
     conflicted = false
   }
 
-  async function load(nextPath: string) {
+  async function load(nextPath: string, nextLocation: string) {
     operation?.abort()
     const controller = new AbortController()
     operation = controller
@@ -118,8 +120,8 @@ export function mount(host: HTMLElement, context: AppContext): AppInstance {
     draw('Opening file…')
     let message: string | undefined
     try {
-      const next = await request<TextDocument>(fileURL(nextPath), { signal: controller.signal })
-      if (!controller.signal.aborted) setFile(nextPath, next)
+      const next = await request<TextDocument>(fileURL(nextPath, nextLocation), { signal: controller.signal })
+      if (!controller.signal.aborted) setFile(nextPath, nextLocation, next)
     } catch (error) {
       if (!controller.signal.aborted) message = errorText(error)
     } finally {
@@ -137,7 +139,7 @@ export function mount(host: HTMLElement, context: AppContext): AppInstance {
     draw('Saving…')
     let message: string | undefined
     try {
-      baseline = await request<TextDocument>(fileURL(path), json('PUT', { content: textarea.value, version: baseline.version }))
+      baseline = await request<TextDocument>(fileURL(path, location), json('PUT', { content: textarea.value, version: baseline.version }))
     } catch (error) {
       if (error instanceof APIError && error.status === 409) {
         conflicted = true
@@ -153,22 +155,23 @@ export function mount(host: HTMLElement, context: AppContext): AppInstance {
     if (disposed || busy || inspecting || conflicted || !baseline || document.hidden || !host.getClientRects().length) return
     const expected = baseline
     const checkedPath = path
+    const checkedLocation = location
     inspecting = true
     try {
-      const next = await request<TextDocument>(fileURL(checkedPath))
-      if (disposed || busy || baseline !== expected || path !== checkedPath || next.version === expected.version) return
+      const next = await request<TextDocument>(fileURL(checkedPath, checkedLocation))
+      if (disposed || busy || baseline !== expected || path !== checkedPath || location !== checkedLocation || next.version === expected.version) return
       if (dirty()) {
         conflicted = true
         draw('File changed on disk', true)
       } else {
         const start = textarea.selectionStart
         const end = textarea.selectionEnd
-        setFile(checkedPath, next)
+        setFile(checkedPath, checkedLocation, next)
         textarea.setSelectionRange(start, end)
         draw('Updated from disk')
       }
     } catch (error) {
-      if (!disposed && !busy && baseline === expected && path === checkedPath && error instanceof APIError && (error.status === 404 || error.status === 415)) {
+      if (!disposed && !busy && baseline === expected && path === checkedPath && location === checkedLocation && error instanceof APIError && (error.status === 404 || error.status === 415)) {
         conflicted = true
         draw('File is no longer available as text', true)
       }
@@ -179,7 +182,7 @@ export function mount(host: HTMLElement, context: AppContext): AppInstance {
 
   const refreshTimer = window.setInterval(() => void checkDisk(), 2_000)
   reload.addEventListener('click', () => {
-    if (path && canClose()) void load(path)
+    if (path && canClose()) void load(path, location)
   })
   copy.addEventListener('click', () => {
     const suffix = path.lastIndexOf('.')
@@ -197,8 +200,8 @@ export function mount(host: HTMLElement, context: AppContext): AppInstance {
     confirmCopy.disabled = cancelCopy.disabled = true
     copyError.textContent = ''
     try {
-      const saved = await request<TextDocument>(fileURL(destination), json('PUT', { content: textarea.value, version: '' }))
-      setFile(destination, saved)
+      const saved = await request<TextDocument>(fileURL(destination, location), json('PUT', { content: textarea.value, version: '' }))
+      setFile(destination, location, saved)
       dialog.close()
       textarea.focus()
     } catch (error) {
@@ -223,8 +226,8 @@ export function mount(host: HTMLElement, context: AppContext): AppInstance {
 
   draw()
   return {
-    openFile(nextPath) {
-      if (nextPath !== path && canClose()) void load(nextPath)
+    openFile(nextPath, nextLocation = 'Workspace') {
+      if ((nextPath !== path || nextLocation !== location) && canClose()) void load(nextPath, nextLocation)
     },
     activate() { void checkDisk() },
     canClose,

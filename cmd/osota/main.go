@@ -112,11 +112,15 @@ func serve(ctx context.Context, args []string) error {
 	if err := seedWorkspace(workspaceDir); err != nil {
 		return err
 	}
-	files, err := workspace.Open(workspaceDir)
-	if err != nil {
-		return err
+	privatePaths := []string{cfg.data, filepath.Join(filepath.Dir(cfg.data), "config"), cfg.cert, cfg.key, cfg.assets}
+	if executable, err := os.Executable(); err == nil {
+		privatePaths = append(privatePaths, executable)
 	}
-	defer files.Close()
+	locations, err := workspace.OpenLocations(workspaceDir, filepath.Join(cfg.data, "app", "folders.json"), privatePaths...)
+	if err != nil {
+		return fmt.Errorf("file locations: %w", err)
+	}
+	defer locations.Close()
 	notes, err := workspace.OpenNotes(filepath.Join(cfg.data, "app"))
 	if err != nil {
 		return err
@@ -145,7 +149,7 @@ func serve(ctx context.Context, args []string) error {
 		CheckOrigin: func(r *http.Request) bool { return r.Header.Get("Origin") == cfg.origin },
 	}
 	mux := http.NewServeMux()
-	registerAPI(mux, files, notes)
+	registerAPI(mux, locations, notes)
 	if cfg.dev {
 		digest := sha256.Sum256(certificate.Certificate[0])
 		pin := base64.StdEncoding.EncodeToString(digest[:])

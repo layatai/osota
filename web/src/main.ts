@@ -34,7 +34,7 @@ const windowLinks = document.querySelector<HTMLElement>("#window-links")!;
 const dockButtons = new Map<AppName, HTMLButtonElement>();
 const context: AppContext = {
   openApp: (name) => { void openApp(name); },
-  openFile: (path) => { void openApp("editor").then((app) => app?.openFile?.(path)); },
+  openFile: (path, location) => { void openApp("editor").then((app) => app?.openFile?.(path, location)); },
 };
 let active: DesktopWindow | undefined;
 let view = { width: space.clientWidth, height: space.clientHeight };

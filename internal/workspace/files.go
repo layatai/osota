@@ -29,8 +29,10 @@ var (
 )
 
 type Files struct {
-	root *os.Root
-	mu   sync.Mutex
+	root         *os.Root
+	mu           sync.Mutex
+	hostFolder   bool
+	privatePaths []string
 }
 
 type Entry struct {
@@ -61,10 +63,12 @@ func valid(name string) bool {
 }
 
 func (f *Files) List(name string) ([]Entry, error) {
-	if !valid(name) {
-		return nil, ErrPath
+	root, err := f.directory(name)
+	if err != nil {
+		return nil, err
 	}
-	dir, err := f.root.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	defer root.Close()
+	dir, err := root.Open(".")
 	if err != nil {
 		return nil, err
 	}
@@ -75,7 +79,7 @@ func (f *Files) List(name string) ([]Entry, error) {
 	}
 	list := make([]Entry, 0, len(entries))
 	for _, entry := range entries {
-		if strings.HasPrefix(entry.Name(), ".osota-save-") {
+		if strings.HasPrefix(entry.Name(), ".osota-save-") || (f.hostFolder && f.checkPath(path.Join(name, entry.Name())) != nil) {
 			continue
 		}
 		info, err := entry.Info()
@@ -103,13 +107,28 @@ func (f *Files) List(name string) ([]Entry, error) {
 	return list, nil
 }
 
-func openFile(root *os.Root, name string) (*os.File, fs.FileInfo, error) {
+func openFile(root *os.Root, name string, literal bool) (*os.File, fs.FileInfo, error) {
+	var expected fs.FileInfo
+	if literal {
+		info, err := root.Lstat(name)
+		if err != nil {
+			return nil, nil, err
+		}
+		if !info.Mode().IsRegular() {
+			return nil, nil, ErrText
+		}
+		expected = info
+	}
 	file, err := root.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return nil, nil, err
 	}
 	info, err := file.Stat()
 	if err == nil && info.Mode().IsRegular() {
+		if expected != nil && !os.SameFile(expected, info) {
+			_ = file.Close()
+			return nil, nil, fs.ErrPermission
+		}
 		return file, info, nil
 	}
 	file.Close()
@@ -120,45 +139,54 @@ func openFile(root *os.Root, name string) (*os.File, fs.FileInfo, error) {
 }
 
 func (f *Files) Download(name string) (*os.File, fs.FileInfo, error) {
-	if name == "." || !valid(name) {
+	if name == "." {
 		return nil, nil, ErrPath
 	}
-	return openFile(f.root, name)
+	if err := f.checkPath(name); err != nil {
+		return nil, nil, err
+	}
+	if !f.hostFolder {
+		return openFile(f.root, name, false)
+	}
+	dir, err := f.directory(path.Dir(name))
+	if err != nil {
+		return nil, nil, err
+	}
+	defer dir.Close()
+	return openFile(dir, path.Base(name), true)
 }
 
-func readText(root *os.Root, name string) (Text, fs.FileMode, error) {
-	file, info, err := openFile(root, name)
+func readText(file *os.File, info fs.FileInfo, err error) (Text, error) {
 	if err != nil {
-		return Text{}, 0, err
+		return Text{}, err
 	}
 	defer file.Close()
 	if info.Size() > MaxText {
-		return Text{}, 0, ErrTooLarge
+		return Text{}, ErrTooLarge
 	}
 	data, err := io.ReadAll(io.LimitReader(file, MaxText+1))
 	if err != nil {
-		return Text{}, 0, err
+		return Text{}, err
 	}
 	if len(data) > MaxText {
-		return Text{}, 0, ErrTooLarge
+		return Text{}, ErrTooLarge
 	}
 	if !utf8.Valid(data) || bytes.ContainsRune(data, 0) {
-		return Text{}, 0, ErrText
+		return Text{}, ErrText
 	}
-	return Text{Content: string(data), Version: version(data)}, info.Mode().Perm(), nil
+	return Text{Content: string(data), Version: version(data)}, nil
 }
 
 func (f *Files) Read(name string) (Text, error) {
-	if name == "." || !valid(name) {
-		return Text{}, ErrPath
-	}
-	doc, _, err := readText(f.root, name)
-	return doc, err
+	return readText(f.Download(name))
 }
 
 func (f *Files) Save(name string, doc Text) (Text, error) {
-	if name == "." || !valid(name) {
+	if name == "." {
 		return Text{}, ErrPath
+	}
+	if err := f.checkPath(name); err != nil {
+		return Text{}, err
 	}
 	if len(doc.Content) > MaxText {
 		return Text{}, ErrTooLarge
@@ -169,7 +197,7 @@ func (f *Files) Save(name string, doc Text) (Text, error) {
 
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	dir, err := f.root.OpenRoot(path.Dir(name))
+	dir, err := f.directory(path.Dir(name))
 	if err != nil {
 		return Text{}, err
 	}
@@ -198,7 +226,7 @@ func (f *Files) Save(name string, doc Text) (Text, error) {
 	} else {
 		// shortcut: a shell process can write between the check and rename, use
 		// coordinated writers or versioned storage if stronger guarantees are needed.
-		current, _, err := readText(dir, base)
+		current, err := readText(openFile(dir, base, f.hostFolder))
 		if err != nil || current.Version != doc.Version {
 			return Text{}, ErrConflict
 		}
@@ -210,12 +238,15 @@ func (f *Files) Save(name string, doc Text) (Text, error) {
 }
 
 func (f *Files) Upload(name string, content io.Reader) error {
-	if name == "." || !valid(name) {
+	if name == "." {
 		return ErrPath
+	}
+	if err := f.checkPath(name); err != nil {
+		return err
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	dir, err := f.root.OpenRoot(path.Dir(name))
+	dir, err := f.directory(path.Dir(name))
 	if err != nil {
 		return err
 	}
@@ -233,12 +264,20 @@ func (f *Files) Upload(name string, content io.Reader) error {
 }
 
 func (f *Files) Mkdir(name string) error {
-	if name == "." || !valid(name) {
+	if name == "." {
 		return ErrPath
+	}
+	if err := f.checkPath(name); err != nil {
+		return err
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	err := f.root.Mkdir(name, 0755)
+	dir, err := f.directory(path.Dir(name))
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	err = dir.Mkdir(path.Base(name), 0755)
 	if errors.Is(err, fs.ErrExist) {
 		return ErrConflict
 	}
@@ -246,12 +285,20 @@ func (f *Files) Mkdir(name string) error {
 }
 
 func (f *Files) Remove(name string) error {
-	if name == "." || !valid(name) {
+	if name == "." {
 		return ErrPath
+	}
+	if err := f.checkPath(name); err != nil {
+		return err
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return f.root.Remove(name)
+	dir, err := f.directory(path.Dir(name))
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	return dir.Remove(path.Base(name))
 }
 
 func stage(dir *os.Root, input io.Reader, limit int64, mode fs.FileMode) (string, error) {

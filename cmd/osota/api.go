@@ -13,8 +13,25 @@ import (
 	"osota/internal/workspace"
 )
 
-func registerAPI(mux *http.ServeMux, files *workspace.Files, notes *workspace.Notes) {
-	mux.HandleFunc("GET /api/files", func(w http.ResponseWriter, r *http.Request) {
+func registerAPI(mux *http.ServeMux, locations workspace.Locations, notes *workspace.Notes) {
+	mux.HandleFunc("GET /api/locations", func(w http.ResponseWriter, _ *http.Request) {
+		reply(w, locations.Names(), nil)
+	})
+	fileRoute := func(pattern string, handle func(*workspace.Files, http.ResponseWriter, *http.Request)) {
+		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
+			name := r.URL.Query().Get("location")
+			if name == "" {
+				name = workspace.Workspace
+			}
+			files, ok := locations[name]
+			if !ok {
+				http.Error(w, "Unknown file location", http.StatusNotFound)
+				return
+			}
+			handle(files, w, r)
+		})
+	}
+	fileRoute("GET /api/files", func(files *workspace.Files, w http.ResponseWriter, r *http.Request) {
 		name := r.URL.Query().Get("path")
 		if name == "" {
 			name = "."
@@ -22,28 +39,28 @@ func registerAPI(mux *http.ServeMux, files *workspace.Files, notes *workspace.No
 		list, err := files.List(name)
 		reply(w, list, err)
 	})
-	mux.HandleFunc("GET /api/file", func(w http.ResponseWriter, r *http.Request) {
+	fileRoute("GET /api/file", func(files *workspace.Files, w http.ResponseWriter, r *http.Request) {
 		doc, err := files.Read(r.URL.Query().Get("path"))
 		reply(w, doc, err)
 	})
-	mux.HandleFunc("PUT /api/file", func(w http.ResponseWriter, r *http.Request) {
+	fileRoute("PUT /api/file", func(files *workspace.Files, w http.ResponseWriter, r *http.Request) {
 		var doc workspace.Text
 		if decode(w, r, &doc) {
 			saved, err := files.Save(r.URL.Query().Get("path"), doc)
 			reply(w, saved, err)
 		}
 	})
-	mux.HandleFunc("POST /api/folder", func(w http.ResponseWriter, r *http.Request) {
+	fileRoute("POST /api/folder", func(files *workspace.Files, w http.ResponseWriter, r *http.Request) {
 		reply(w, nil, files.Mkdir(r.URL.Query().Get("path")))
 	})
-	mux.HandleFunc("DELETE /api/file", func(w http.ResponseWriter, r *http.Request) {
+	fileRoute("DELETE /api/file", func(files *workspace.Files, w http.ResponseWriter, r *http.Request) {
 		reply(w, nil, files.Remove(r.URL.Query().Get("path")))
 	})
-	mux.HandleFunc("PUT /api/upload", func(w http.ResponseWriter, r *http.Request) {
+	fileRoute("PUT /api/upload", func(files *workspace.Files, w http.ResponseWriter, r *http.Request) {
 		defer r.Body.Close()
 		reply(w, nil, files.Upload(r.URL.Query().Get("path"), r.Body))
 	})
-	mux.HandleFunc("GET /api/download", func(w http.ResponseWriter, r *http.Request) {
+	fileRoute("GET /api/download", func(files *workspace.Files, w http.ResponseWriter, r *http.Request) {
 		name := r.URL.Query().Get("path")
 		file, info, err := files.Download(name)
 		if err != nil {

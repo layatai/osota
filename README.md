@@ -14,6 +14,18 @@ The installer verifies the GitHub release checksum, installs the Go binary and w
 
 Use `bash -s -- --check` after the pipe to check prerequisites and download integrity without installing. Pass `--port` to choose another port or `--owner` to select the Tailscale login on a tagged server. Use `--upgrade` to replace an existing installation. Upgrading restarts Terminal and preserves files and notes under `~/.local/state/osota/data`.
 
+### Open existing folders in Files
+
+Add named, absolute directory paths to `~/.local/state/osota/data/app/folders.json` on the Linux server. This example adds the server account’s home as a shortcut in Files.
+
+```json
+{
+  "Home": "/home/alex"
+}
+```
+
+Restart the desktop with `systemctl --user restart osota.service`. Files and Text Editor use the original files in each configured folder. Access follows the service account’s Linux permissions. Osota’s private data, TLS files, and active release files are protected. The Terminal container continues to mount the Osota workspace.
+
 ## Build
 
 Use Go 1.27.4 and Bun 1.3.14. Run these commands from the checkout root.

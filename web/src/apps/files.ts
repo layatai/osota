@@ -2,7 +2,7 @@ import { element, json, request, withQuery, type AppContext, type AppInstance } 
 
 type Entry = { name: string; path: string; kind: 'file' | 'folder' | 'other'; size: number; modified: string }
 const modifiedDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' })
-const fileURL = (path: string) => withQuery('/api/file', { path })
+const fileURL = (path: string, location: string) => withQuery('/api/file', { path, location })
 
 function button(label: string, action: () => void, variant = '') {
   const node = element('button', `os-action ${variant}`, label)
@@ -15,12 +15,29 @@ export function mount(host: HTMLElement, context: AppContext): AppInstance {
   const app = element('div', 'os-surface os-files')
   const sidebar = element('nav', 'os-sidebar')
   sidebar.setAttribute('aria-label', 'File locations')
-  const workspaceHome = button('Workspace', () => void navigate('.'), 'os-location')
-  const folderIcon = element('span', 'os-file-glyph os-glyph-folder')
-  folderIcon.setAttribute('aria-hidden', 'true')
-  workspaceHome.prepend(folderIcon)
   const terminal = button('Open Terminal', () => context.openApp('terminal'), 'os-location os-location-terminal')
-  sidebar.append(workspaceHome, terminal)
+  const locationButtons = new Map<string, HTMLButtonElement>()
+  const locationPicker = element('select', 'os-location-picker')
+  locationPicker.setAttribute('aria-label', 'File location')
+  locationPicker.hidden = true
+  locationPicker.addEventListener('change', () => {
+    const next = locationPicker.value
+    locationPicker.value = location
+    void navigate('.', false, next)
+  })
+  sidebar.append(terminal)
+
+  function addLocation(label: string) {
+    const shortcut = button(label, () => void navigate('.', false, label), 'os-location')
+    const icon = element('span', 'os-file-glyph os-glyph-folder')
+    icon.setAttribute('aria-hidden', 'true')
+    shortcut.prepend(icon)
+    locationButtons.set(label, shortcut)
+    sidebar.insertBefore(shortcut, terminal)
+    locationPicker.append(new Option(label, label))
+    locationPicker.hidden = locationButtons.size < 2
+  }
+  addLocation('Workspace')
 
   const main = element('section', 'os-box-main')
   const heading = element('h2', 'os-files-title', 'Workspace')
@@ -34,7 +51,7 @@ export function mount(host: HTMLElement, context: AppContext): AppInstance {
   refresh.setAttribute('aria-label', 'Refresh files')
   const pathName = element('div', 'os-path-name')
   pathName.append(heading, pathLabel)
-  pathBar.append(goUp, pathName, refresh)
+  pathBar.append(goUp, pathName, locationPicker, refresh)
 
   const toolbar = element('div', 'os-toolbar')
   toolbar.setAttribute('aria-label', 'File actions')
@@ -90,6 +107,7 @@ export function mount(host: HTMLElement, context: AppContext): AppInstance {
   host.append(app)
 
   let directory = '.'
+  let location = 'Workspace'
   let entries: Entry[] = []
   let selected: Entry | undefined
   let listing: AbortController | undefined
@@ -101,7 +119,7 @@ export function mount(host: HTMLElement, context: AppContext): AppInstance {
   function selection() {
     openButton.hidden = !selected || selected.kind === 'other'
     download.hidden = selected?.kind !== 'file'
-    if (selected?.kind === 'file') download.href = withQuery('/api/download', { path: selected.path })
+    if (selected?.kind === 'file') download.href = withQuery('/api/download', { path: selected.path, location })
     else download.removeAttribute('href')
     remove.hidden = !selected
     for (const row of body.rows) {
@@ -115,10 +133,12 @@ export function mount(host: HTMLElement, context: AppContext): AppInstance {
   }
 
   function render() {
-    heading.textContent = directory === '.' ? 'Workspace' : directory.split('/').at(-1) ?? 'Workspace'
+    heading.textContent = directory === '.' ? location : directory.split('/').at(-1) ?? location
     pathLabel.textContent = directory === '.' ? '/' : `/${directory}`
+    table.setAttribute('aria-label', `${location} files`)
+    locationPicker.value = location
     goUp.disabled = directory === '.'
-    workspaceHome.setAttribute('aria-current', directory === '.' ? 'page' : 'false')
+    for (const [label, shortcut] of locationButtons) shortcut.setAttribute('aria-current', label === location ? 'page' : 'false')
     body.replaceChildren()
     for (const entry of entries) {
       const row = body.insertRow()
@@ -147,7 +167,7 @@ export function mount(host: HTMLElement, context: AppContext): AppInstance {
     selection()
   }
 
-  async function navigate(target: string, quiet = false) {
+  async function navigate(target: string, quiet = false, targetLocation = location) {
     if (quiet && listing) return
     listing?.abort()
     const controller = new AbortController()
@@ -157,13 +177,14 @@ export function mount(host: HTMLElement, context: AppContext): AppInstance {
       status.classList.remove('os-error')
     }
     try {
-      const next = await request<Entry[]>(withQuery('/api/files', { path: target }), { signal: controller.signal })
+      const next = await request<Entry[]>(withQuery('/api/files', { path: target, location: targetLocation }), { signal: controller.signal })
       if (controller.signal.aborted || disposed) return
-      if (quiet && loaded && next.length === entries.length && next.every((entry, index) => {
+      if (quiet && loaded && targetLocation === location && next.length === entries.length && next.every((entry, index) => {
         const old = entries[index]!
         return entry.path === old.path && entry.kind === old.kind && entry.modified === old.modified && entry.size === old.size
       })) return
-      const previous = target === directory ? selected?.path : undefined
+      const previous = target === directory && targetLocation === location ? selected?.path : undefined
+      location = targetLocation
       directory = target
       entries = next
       loaded = true
@@ -178,7 +199,7 @@ export function mount(host: HTMLElement, context: AppContext): AppInstance {
 
   function open(entry: Entry) {
     if (entry.kind === 'folder') void navigate(entry.path)
-    if (entry.kind === 'file') context.openFile(entry.path)
+    if (entry.kind === 'file') context.openFile(entry.path, location)
   }
 
   function showStatus(error: unknown) {
@@ -191,7 +212,7 @@ export function mount(host: HTMLElement, context: AppContext): AppInstance {
     mode = action
     const deleting = mode === 'delete'
     dialogTitle.textContent = deleting ? 'Delete item?' : mode === 'file' ? 'New file' : 'New folder'
-    dialogMessage.textContent = deleting ? `${selected!.name} will be removed from the workspace.` : ''
+    dialogMessage.textContent = deleting ? `${selected!.name} will be removed from ${location === 'Workspace' ? 'the workspace' : location}.` : ''
     dialogMessage.hidden = !deleting
     nameLabel.hidden = deleting
     name.disabled = deleting
@@ -216,17 +237,18 @@ export function mount(host: HTMLElement, context: AppContext): AppInstance {
     busy = true
     cancelDialog.disabled = confirmDialog.disabled = true
     const current = directory
+    const currentLocation = location
     const target = mode === 'delete' ? selected!.path : join(current, value)
     try {
       switch (mode) {
-        case 'file': await request(fileURL(target), json('PUT', { content: '', version: '' })); break
-        case 'folder': await request(withQuery('/api/folder', { path: target }), { method: 'POST' }); break
-        case 'delete': await request(fileURL(target), { method: 'DELETE' }); break
+        case 'file': await request(fileURL(target, currentLocation), json('PUT', { content: '', version: '' })); break
+        case 'folder': await request(withQuery('/api/folder', { path: target, location: currentLocation }), { method: 'POST' }); break
+        case 'delete': await request(fileURL(target, currentLocation), { method: 'DELETE' }); break
       }
       if (disposed) return
       dialog.close()
-      await navigate(current)
-      if (mode === 'file' && !disposed) context.openFile(target)
+      if (location === currentLocation && directory === current) await navigate(current)
+      if (mode === 'file' && !disposed && location === currentLocation) context.openFile(target, currentLocation)
     } catch (error) {
       dialogError.textContent = error instanceof Error ? error.message : 'The file operation failed.'
     } finally {
@@ -238,14 +260,15 @@ export function mount(host: HTMLElement, context: AppContext): AppInstance {
   upload.addEventListener('change', async () => {
     const file = upload.files?.[0]
     const current = directory
+    const currentLocation = location
     upload.value = ''
     if (!file || busy) return
     busy = true
     uploadButton.disabled = true
     status.textContent = `Uploading ${file.name}…`
     try {
-      await request(withQuery('/api/upload', { path: join(current, file.name) }), { method: 'PUT', body: file })
-      if (!disposed && directory === current) await navigate(current)
+      await request(withQuery('/api/upload', { path: join(current, file.name), location: currentLocation }), { method: 'PUT', body: file })
+      if (!disposed && location === currentLocation && directory === current) await navigate(current)
     } catch (error) {
       if (!disposed) showStatus(error)
     } finally {
@@ -256,6 +279,14 @@ export function mount(host: HTMLElement, context: AppContext): AppInstance {
 
   selection()
   void navigate('.')
+  void request<string[]>('/api/locations').then((locations) => {
+    if (disposed) return
+    for (const label of locations) {
+      if (!locationButtons.has(label)) addLocation(label)
+    }
+  }).catch((error) => {
+    if (!disposed) showStatus(error)
+  })
   function refreshVisible() {
     if (!disposed && !busy && !dialog.open && !document.hidden && host.getClientRects().length) void navigate(directory, true)
   }

@@ -69,6 +69,7 @@
 }
 
 .os-location[aria-current='page'] { color: #2c503b; background: #dce7d8; }
+.os-location-picker { display: none; }
 .os-location-terminal::before {
   width: 15px;
   color: #65806f;
@@ -438,6 +439,16 @@
 @container files (max-width: 490px) {
   .os-sidebar { display: none; }
   .os-box-main { grid-column: 1 / -1; }
+  .os-location-picker:not([hidden]) {
+    display: block;
+    max-width: 105px;
+    min-height: 28px;
+    border: 1px solid var(--line, #e3e2d7);
+    border-radius: 5px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+  }
 }
 
 @container files (max-width: 330px) {

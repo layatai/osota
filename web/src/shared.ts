@@ -2,14 +2,14 @@ export type AppName = "files" | "terminal" | "editor" | "notes" | "calculator";
 
 export type AppContext = {
   openApp(name: AppName): void;
-  openFile(path: string): void;
+  openFile(path: string, location?: string): void;
 };
 
 export type AppInstance = {
   dispose?(): void;
   canClose?(): boolean;
   activate?(): void;
-  openFile?(path: string): void;
+  openFile?(path: string, location?: string): void;
 };
 
 export class APIError extends Error {
