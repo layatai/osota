@@ -1,0 +1,22 @@
+[Unit]
+Description=Osota web desktop
+Wants=network-online.target
+Requires=tailscaled.service
+After=network-online.target tailscaled.service nftables.service
+
+[Service]
+User=osota
+Group=osota
+UMask=0077
+StateDirectory=osota
+StateDirectoryMode=0700
+EnvironmentFile=/etc/osota/config
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+NoNewPrivileges=true
+ExecStart=/opt/osota/bin/osota -listen ${OSOTA_LISTEN} -origin ${OSOTA_ORIGIN} -owner ${OSOTA_OWNER} -cert /etc/osota/tls/current/cert.pem -key /etc/osota/tls/current/key.pem -data /var/lib/osota -assets /opt/osota/web/dist
+Restart=on-failure
+RestartSec=5s
+
+[Install]
+WantedBy=multi-user.target

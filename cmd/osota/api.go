@@ -1,0 +1,125 @@
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"io/fs"
+	"log/slog"
+	"mime"
+	"net/http"
+	"path"
+
+	"osota/internal/workspace"
+)
+
+func registerAPI(mux *http.ServeMux, files *workspace.Files, notes *workspace.Notes) {
+	mux.HandleFunc("GET /api/files", func(w http.ResponseWriter, r *http.Request) {
+		name := r.URL.Query().Get("path")
+		if name == "" {
+			name = "."
+		}
+		list, err := files.List(name)
+		reply(w, list, err)
+	})
+	mux.HandleFunc("GET /api/file", func(w http.ResponseWriter, r *http.Request) {
+		doc, err := files.Read(r.URL.Query().Get("path"))
+		reply(w, doc, err)
+	})
+	mux.HandleFunc("PUT /api/file", func(w http.ResponseWriter, r *http.Request) {
+		var doc workspace.Text
+		if decode(w, r, &doc) {
+			saved, err := files.Save(r.URL.Query().Get("path"), doc)
+			reply(w, saved, err)
+		}
+	})
+	mux.HandleFunc("POST /api/folder", func(w http.ResponseWriter, r *http.Request) {
+		reply(w, nil, files.Mkdir(r.URL.Query().Get("path")))
+	})
+	mux.HandleFunc("DELETE /api/file", func(w http.ResponseWriter, r *http.Request) {
+		reply(w, nil, files.Remove(r.URL.Query().Get("path")))
+	})
+	mux.HandleFunc("PUT /api/upload", func(w http.ResponseWriter, r *http.Request) {
+		defer r.Body.Close()
+		reply(w, nil, files.Upload(r.URL.Query().Get("path"), r.Body))
+	})
+	mux.HandleFunc("GET /api/download", func(w http.ResponseWriter, r *http.Request) {
+		name := r.URL.Query().Get("path")
+		file, info, err := files.Download(name)
+		if err != nil {
+			reply(w, nil, err)
+			return
+		}
+		defer file.Close()
+		w.Header().Set("Content-Type", "application/octet-stream")
+		w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": path.Base(name)}))
+		w.Header().Set("Cache-Control", "no-store")
+		http.ServeContent(w, r, path.Base(name), info.ModTime(), file)
+	})
+	mux.HandleFunc("GET /api/notes", func(w http.ResponseWriter, _ *http.Request) {
+		items, err := notes.List()
+		reply(w, items, err)
+	})
+	mux.HandleFunc("PUT /api/notes", func(w http.ResponseWriter, r *http.Request) {
+		var note workspace.Note
+		if decode(w, r, &note) {
+			saved, err := notes.Save(note)
+			reply(w, saved, err)
+		}
+	})
+	mux.HandleFunc("DELETE /api/notes", func(w http.ResponseWriter, r *http.Request) {
+		reply(w, nil, notes.Remove(r.URL.Query().Get("id"), r.URL.Query().Get("version")))
+	})
+}
+
+func decode(w http.ResponseWriter, r *http.Request, dest any) bool {
+	r.Body = http.MaxBytesReader(w, r.Body, 6*workspace.MaxText+4096)
+	defer r.Body.Close()
+	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(dest); err != nil {
+		var limit *http.MaxBytesError
+		if errors.As(err, &limit) {
+			reply(w, nil, workspace.ErrTooLarge)
+		} else {
+			http.Error(w, "Invalid request", http.StatusBadRequest)
+		}
+		return false
+	}
+	if err := decoder.Decode(new(any)); err != io.EOF {
+		http.Error(w, "Invalid request", http.StatusBadRequest)
+		return false
+	}
+	return true
+}
+
+func reply(w http.ResponseWriter, value any, err error) {
+	w.Header().Set("Cache-Control", "no-store")
+	if err == nil {
+		if value == nil {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(value)
+		return
+	}
+	code, message := http.StatusInternalServerError, "Workspace operation failed"
+	switch {
+	case errors.Is(err, workspace.ErrPath):
+		code, message = http.StatusBadRequest, err.Error()
+	case errors.Is(err, workspace.ErrConflict), errors.Is(err, fs.ErrExist):
+		code, message = http.StatusConflict, workspace.ErrConflict.Error()
+	case errors.Is(err, workspace.ErrTooLarge):
+		code, message = http.StatusRequestEntityTooLarge, err.Error()
+	case errors.Is(err, workspace.ErrText):
+		code, message = http.StatusUnsupportedMediaType, err.Error()
+	case errors.Is(err, fs.ErrNotExist):
+		code, message = http.StatusNotFound, "File or folder no longer exists"
+	case errors.Is(err, fs.ErrPermission):
+		code, message = http.StatusForbidden, "File access denied"
+	default:
+		slog.Warn("workspace operation failed", "error", err)
+	}
+	http.Error(w, message, code)
+}

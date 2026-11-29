@@ -1,0 +1,54 @@
+export type AppName = "files" | "terminal" | "editor" | "notes" | "calculator";
+
+export type AppContext = {
+  openApp(name: AppName): void;
+  openFile(path: string): void;
+};
+
+export type AppInstance = {
+  dispose?(): void;
+  canClose?(): boolean;
+  activate?(): void;
+  openFile?(path: string): void;
+};
+
+export class APIError extends Error {
+  constructor(readonly status: number, message: string) {
+    super(message);
+  }
+}
+
+export async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    const response = await fetch(path, init);
+    // Chrome first learns the private HTTP/3 endpoint from the HTTPS response.
+    if (response.status === 421 && attempt < 7) {
+      await response.body?.cancel();
+      await new Promise((resolve) => setTimeout(resolve, 100 + attempt * 120));
+      continue;
+    }
+    if (!response.ok) {
+      const message = response.status === 421
+        ? "Could not establish the private HTTP/3 connection"
+        : (await response.text()).trim();
+      throw new APIError(response.status, message || response.statusText);
+    }
+    if (response.status === 204) return undefined as T;
+    return await response.json() as T;
+  }
+}
+
+export function withQuery(path: string, params: Record<string, string>): string {
+  return path + "?" + new URLSearchParams(params);
+}
+
+export function json(method: string, value: unknown): RequestInit {
+  return { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(value) };
+}
+
+export function element<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, text?: string): HTMLElementTagNameMap[K] {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}

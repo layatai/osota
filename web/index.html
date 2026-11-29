@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#242d31" />
+    <link rel="icon" type="image/png" href="./public/osota.png" />
+    <title>Osota</title>
+  </head>
+  <body style="--desktop-wallpaper: url('/atlantic.webp')">
+    <header class="menubar">
+      <div class="menubar-main">
+        <span class="brand"><span class="brand-mark" aria-hidden="true"></span>Osota</span>
+        <nav class="desktop-menus" aria-label="Desktop menu">
+          <details class="desktop-menu" id="apps-menu">
+            <summary>Apps</summary>
+            <div class="menu-panel" id="app-links"></div>
+          </details>
+          <details class="desktop-menu" id="windows-menu">
+            <summary>Window</summary>
+            <div class="menu-panel" id="window-links"></div>
+          </details>
+        </nav>
+      </div>
+      <time id="desktop-clock" class="desktop-clock"></time>
+    </header>
+    <main class="desktop" aria-label="Desktop">
+      <button class="workspace-shortcut" id="workspace-shortcut" type="button">
+        <span class="shortcut-folder" aria-hidden="true"></span>
+        <span>Workspace</span>
+      </button>
+      <div class="window-space" id="windows" aria-label="Open windows"></div>
+      <nav class="dock" id="dock" aria-label="Applications"></nav>
+    </main>
+    <noscript>Enable JavaScript to use Osota.</noscript>
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>
