@@ -40,3 +40,10 @@ playwright-cli -s=od-live close
 ```
 
 The Chrome check types sample keystrokes and two probe commands into the shared Terminal session. Run it while that shell is idle.
+
+## GitHub installer upgrade on 2026-11-30
+
+- Ran the v0.1.0 GitHub installer against the existing deployment. Docker held the old workspace container name after systemd stopped the service. The installer restored the previous user units and the desktop returned HTTP 200. Copies of the previous units are under `~/.local/state/osota/before-v0.1.0.SlHlUe` on dellom.
+- Reproduced the delayed container cleanup in the installer fixture. Published v0.1.1 from commit `3e6ad41` with a bounded wait for Docker to release the name during upgrade and rollback.
+- Installed v0.1.1 from GitHub. The running executable matched the published Linux amd64 bundle, and the Terminal uses image `sha256:228065dc3381d7e26ff8a93193e44f3537b8baa63b00ba9c2e0555aa5b006bc7`. The workspace and Notes directories retained their original filesystem identities.
+- Verified both services active with zero restarts. In Chrome over Tailscale, created, saved, reopened, and removed a temporary file over HTTP/3.
