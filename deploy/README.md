@@ -47,3 +47,9 @@ The Chrome check types sample keystrokes and two probe commands into the shared 
 - Reproduced the delayed container cleanup in the installer fixture. Published v0.1.1 from commit `3e6ad41` with a bounded wait for Docker to release the name during upgrade and rollback.
 - Installed v0.1.1 from GitHub. The running executable matched the published Linux amd64 bundle, and the Terminal uses image `sha256:228065dc3381d7e26ff8a93193e44f3537b8baa63b00ba9c2e0555aa5b006bc7`. The workspace and Notes directories retained their original filesystem identities.
 - Verified both services active with zero restarts. In Chrome over Tailscale, created, saved, reopened, and removed a temporary file over HTTP/3.
+
+## Home in Files on 2026-11-30
+
+- Resolved the requested home folder to `/home/tai`. Applied the `Home` location with Ansible in `~/.local/state/osota/data/app/folders.json` as mode `0600`.
+- Published and installed Osota v0.2.0 from commit `9fc032a`. Verified the release binary and preserved the existing Workspace and Notes directories. The Terminal container continues to mount the Osota workspace and relay socket.
+- Created a temporary file directly in the host’s home, then opened, saved, and reopened it in Chrome over Tailscale. Verified the change on the original host file and removed the test file through Files. Verified HTTP/3 and an HTTP 403 response when Home requested Osota’s private data directory.
