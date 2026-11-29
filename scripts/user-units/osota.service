@@ -1,0 +1,13 @@
+[Unit]
+Description=Osota private web desktop
+
+[Service]
+UMask=0077
+NoNewPrivileges=true
+EnvironmentFile=%h/.local/state/osota/config
+ExecStart=%h/.local/share/osota/current/osota -listen ${OSOTA_LISTEN} -origin ${OSOTA_ORIGIN} -owner ${OSOTA_OWNER} -cert %h/.local/state/osota/tls/cert.pem -key %h/.local/state/osota/tls/key.pem -data %h/.local/state/osota/data -assets %h/.local/share/osota/current/web -terminal-socket %t/osota/terminal.sock
+Restart=on-failure
+RestartSec=3s
+
+[Install]
+WantedBy=default.target

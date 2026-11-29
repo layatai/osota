@@ -2,6 +2,18 @@
 
 Osota is a browser desktop for one owner. Terminal, Files, and Text Editor share a persistent Linux workspace. Notes and Calculator run in their own windows.
 
+## Install on Linux
+
+Run this from a regular login account on an x86-64 or ARM64 Linux server with Docker, systemd, Python 3, and a running Tailscale connection. Enable MagicDNS and Tailscale HTTPS certificates first. The account needs Docker and certificate access.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/layatai/osota/main/install.sh | bash
+```
+
+The installer verifies the GitHub release checksum, installs the Go binary and web assets, then builds and starts the isolated Terminal container. It prints the private desktop URL when both services are ready. The default port is 8443. Terminal runs with local Git, Node.js, and Java tools in a container with outbound networking disabled.
+
+Use `bash -s -- --check` after the pipe to check prerequisites and download integrity without installing. Pass `--port` to choose another port or `--owner` to select the Tailscale login on a tagged server. Use `--upgrade` to replace an existing installation. Upgrading restarts Terminal and preserves files and notes under `~/.local/state/osota/data`.
+
 ## Build
 
 Use Go 1.27.4 and Bun 1.3.14. Run these commands from the checkout root.
