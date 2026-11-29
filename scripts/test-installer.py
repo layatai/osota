@@ -52,6 +52,15 @@ def mock(command, args):
             if not label.exists():
                 return 1
             print(label.read_text())
+        elif args[:2] == ["container", "ls"]:
+            removing = fixtures / "container-removing"
+            if removing.exists():
+                remaining = int(removing.read_text())
+                print("old-osota-container")
+                if remaining > 1:
+                    removing.write_text(str(remaining - 1))
+                else:
+                    removing.unlink()
         elif args[0] == "build":
             tag = args[args.index("-t") + 1].split(":")[-1]
             (fixtures / tag).write_text(args[args.index("--label") + 1].split("=", 1)[1])
@@ -61,6 +70,8 @@ def mock(command, args):
             return 2
     elif command == "loginctl":
         print("yes")
+    elif command == "sleep":
+        return 0
     elif command == "systemctl":
         with (fixtures / "systemctl").open("a") as log:
             print(" ".join(args), file=log)
@@ -73,12 +84,19 @@ def mock(command, args):
         if action == "disable":
             enabled.unlink(missing_ok=True)
         if action == "stop":
-            active.unlink(missing_ok=True)
+            for stopped in args[2:]:
+                flag = fixtures / (stopped + ".active")
+                if stopped == "osota-workspace.service" and flag.exists():
+                    (fixtures / "container-removing").write_text("2")
+                flag.unlink(missing_ok=True)
         if action == "enable":
             if unit == "osota-workspace.service" and "--now" in args and os.environ.get("OSOTA_FAIL_WORKSPACE"):
                 return 1
             enabled.touch()
         if action == "start" or action == "enable" and "--now" in args:
+            if unit == "osota-workspace.service" and (fixtures / "container-removing").exists():
+                print("Container name is still in use", file=sys.stderr)
+                return 1
             active.touch()
             if unit == "osota.service":
                 (state / "data/workspace").mkdir(parents=True, exist_ok=True)
@@ -99,7 +117,7 @@ def test():
         listener.bind(("127.0.0.1", 0))
         listener.listen()
         port = str(listener.getsockname()[1])
-        for command in ("curl", "tailscale", "systemctl", "docker", "loginctl"):
+        for command in ("curl", "tailscale", "systemctl", "docker", "loginctl", "sleep"):
             (Path(directory) / command).symlink_to(Path(__file__).resolve())
         env = dict(os.environ, PATH=directory + ":" + os.environ["PATH"], XDG_RUNTIME_DIR=str(runtime))
 
@@ -122,13 +140,15 @@ def test():
         calls = (fixtures / "systemctl").read_text()[len(previous):]
         assert "stop " not in calls and (fixtures / "builds").read_text().splitlines() == ["v0.1.0"]
         assert b"Pass --upgrade" in install("--version", "v0.2.0", expected=1)
-        failed = install("--version", "v0.2.0", "--upgrade", expected=1, OSOTA_FAIL_WORKSPACE="1")
+        install("--version", "v0.2.0", "--upgrade")
+        assert (share / "current").resolve().name == "v0.2.0"
+        failed = install("--version", "v0.3.0", "--upgrade", expected=1, OSOTA_FAIL_WORKSPACE="1")
         assert b"Restoring the previous service configuration" in failed
-        assert (share / "current").resolve().name == "v0.1.0", (failed, (share / "current").resolve())
+        assert (share / "current").resolve().name == "v0.2.0", (failed, (share / "current").resolve())
         for unit in ("osota.service", "osota-workspace.service"):
             assert (fixtures / (unit + ".active")).exists()
         assert marker.read_text() == "persistent"
-        print("Installer checks passed: preflight, damaged archive, first install, rerun, upgrade guard, rollback.")
+        print("Installer checks passed: preflight, damaged archive, first install, rerun, upgrade guard, delayed Docker cleanup, rollback.")
 
 
 if __name__ == "__main__":

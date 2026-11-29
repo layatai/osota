@@ -4,6 +4,16 @@ set -euo pipefail
 die() { printf 'Osota installer: %s\n' "$*" >&2; exit 1; }
 fetch() { curl --proto '=https' --proto-redir '=https' -fsSL --retry 2 "$@"; }
 
+wait_for_workspace_slot() {
+  local container deadline=$((SECONDS + 120))
+  while ((SECONDS < deadline)); do
+    container=$(docker container ls --all --quiet --filter 'name=^/osota-workspace$') || return 1
+    [[ -n $container ]] || return 0
+    sleep 2
+  done
+  return 1
+}
+
 main() (
   owner=''
   port=8443
@@ -116,7 +126,13 @@ print(node["DNSName"].rstrip("."), address, owner, sep="\n")
       systemctl --user daemon-reload
       for unit in "${units[@]}"; do
         if [[ ${was_enabled[$unit]} == yes ]]; then systemctl --user enable "$unit"; fi
-        if [[ ${was_active[$unit]} == yes ]]; then systemctl --user start "$unit"; fi
+        if [[ ${was_active[$unit]} == yes ]]; then
+          if [[ $unit == osota-workspace.service ]] && ! wait_for_workspace_slot; then
+            printf '%s\n' 'Docker still holds the workspace name. The previous Terminal could not restart.' >&2
+            continue
+          fi
+          systemctl --user start "$unit"
+        fi
       done
     fi
     rm -rf -- "$stage"
@@ -236,6 +252,9 @@ PY
     sleep 1
   done
   [[ -d "$state/data/workspace" ]] || die 'The desktop did not create its workspace.'
+  if ! systemctl --user is-active --quiet osota-workspace.service; then
+    wait_for_workspace_slot || die 'Docker did not release the osota-workspace container name.'
+  fi
   systemctl --user enable --now osota-workspace.service
   ready=false
   for _ in {1..20}; do
