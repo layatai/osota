@@ -1,0 +1,42 @@
+# Osota on dellom
+
+The first deployment went live on 2026-11-30 at [Osota on dellom](https://dellom.tailda4c05.ts.net:8443). The service binds TCP and UDP on dellom’s Tailscale address at port 8443. The existing Funnel listener uses port 443.
+
+## Deployment record
+
+- Verified the trusted SSH host key, Omarchy Linux on x86-64, the configured Tailscale owner, and the available user systemd manager and Docker socket.
+- Verified source commit `3f1cdb5853c8fb0e32b5a3abd15ecb89d1fada1a` from its Git archive. Go race tests and vet passed natively on dellom. Bun 1.3.14 installed from the frozen lockfile, type-checked the frontend, ran both tests, and built the assets.
+- Installed a static Linux amd64 binary cross-compiled from the verified archive with Go 1.27.4. The installed desktop and workspace relay both matched SHA-256 `402a0a5594f11b88d2b78959beee62ca502d83221baffb6430c1a05dcd994257`.
+- Used Ansible to enable `osota.service` and `osota-workspace.service` under the login user’s linger-enabled systemd manager. Both were active with zero restarts after browser verification.
+- Built `localhost/osota-workspace:3f1cdb5-live` on dellom. Docker reported image `sha256:b4415746612a9c29ac479f1e1a68953a21769f27c4b7cc96bb4f30a9ad73e53c` running with a read-only root filesystem and UID/GID 1000. Git 2.47.3, Node 22.23.5, npm 10.9.9, JDK 21.0.13.1, and tmux 3.5a ran inside it.
+
+The Terminal container uses Docker’s `none` network. Remote Git clones and external package downloads are unavailable from this deployment. The workspace and notes persist under `~/.local/state/osota/data`. The Tailscale certificate and key are under `~/.local/state/osota/tls`. The deployed certificate expires on February 10, 2027.
+
+## Live verification
+
+Chrome 158 on the Mac used a direct Tailscale route. Tailscale ping reported 5–9 ms. Chrome opened the page over HTTP/2, requested Files over HTTP/3 with status 200, and established Terminal over WebTransport. A shell command completed while Chrome was away. Reconnect restored its output and subsequent input went to the same shell PID.
+
+| Measure | Target | Observed |
+| --- | ---: | ---: |
+| Cold start to interactive | ≤ 2 s | 41.1–186.3 ms across 5 loads |
+| Window drag frame interval, p95 | ≤ 20 ms | 16.7 ms across 174 samples |
+| Window resize frame interval, p95 | ≤ 20 ms | 16.8 ms across 149 samples |
+| Terminal echo, p95 | ≤ 150 ms | 63.7 ms across 50 keystrokes |
+
+The first load used a fresh Chrome profile. The four reloads used an empty, disabled browser cache. All five apps were open during the drag and resize tests, with a median frame interval of 16.7 ms.
+
+## Repeat deployment and verification
+
+Stage the tested release on dellom with `SOURCE_COMMIT`, `bin/osota-linux`, and `web/dist`. Build the workspace image from its Containerfile. Supply the playbook variables `osota_revision`, `osota_commit`, `osota_listen`, `osota_origin`, and `osota_owner` in a local extra-vars file. Use `osota_build` or `osota_image` to select a different verified staging path or tag.
+
+```sh
+uvx --from ansible-core ansible-playbook -i dellom, deploy/dellom.yml \
+  --ssh-common-args='-o StrictHostKeyChecking=yes -o BatchMode=yes' \
+  -e @data/dellom-deploy.json
+
+playwright-cli -s=od-live open https://dellom.tailda4c05.ts.net:8443 --browser chrome
+playwright-cli -s=od-live run-code "$(cat deploy/chrome-check.js)"
+playwright-cli -s=od-live close
+```
+
+The Chrome check types sample keystrokes and two probe commands into the shared Terminal session. Run it while that shell is idle.

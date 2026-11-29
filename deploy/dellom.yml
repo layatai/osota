@@ -1,0 +1,123 @@
+---
+- name: Deploy Osota on dellom
+  hosts: dellom
+  gather_facts: true
+  vars:
+    osota_share: "{{ ansible_facts.env.HOME }}/.local/share/osota"
+    osota_state: "{{ ansible_facts.env.HOME }}/.local/state/osota"
+    osota_unit_dir: "{{ ansible_facts.env.HOME }}/.config/systemd/user"
+    osota_build: "{{ osota_share }}/build/{{ osota_revision }}"
+    osota_release: "{{ osota_share }}/releases/{{ osota_revision }}"
+    osota_image: "localhost/osota-workspace:{{ osota_revision }}"
+    osota_cert: "{{ osota_state }}/tls/cert.pem"
+    osota_key: "{{ osota_state }}/tls/key.pem"
+  tasks:
+    - name: Verify deployment variables and source commit
+      ansible.builtin.assert:
+        that:
+          - osota_revision is match('^[0-9a-f]{7,40}$')
+          - osota_commit is match('^[0-9a-f]{40}$')
+          - osota_commit.startswith(osota_revision)
+          - osota_owner | length > 0
+          - osota_origin is match('^https://[a-z0-9.-]+:[0-9]+$')
+          - osota_listen is match('^[0-9.]+:[0-9]+$')
+
+    - name: Read the exact native build revision
+      ansible.builtin.slurp:
+        src: "{{ osota_build }}/SOURCE_COMMIT"
+      register: osota_manifest
+
+    - name: Verify the native build matches the requested release
+      ansible.builtin.assert:
+        that:
+          - osota_manifest.content | b64decode | trim == osota_commit
+
+    - name: Check certificate validity and hostname
+      ansible.builtin.command:
+        argv:
+          - openssl
+          - x509
+          - -in
+          - "{{ osota_cert }}"
+          - -noout
+          - -checkhost
+          - "{{ osota_origin | urlsplit('hostname') }}"
+          - -checkend
+          - "86400"
+      changed_when: false
+
+    - name: Check the workspace image exists locally
+      ansible.builtin.command:
+        argv: [docker, image, inspect, "{{ osota_image }}", --format, "{{ '{{.Id}}' }}"]
+      changed_when: false
+      tags: workspace
+
+    - name: Create private Osota directories
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        mode: "0700"
+      loop:
+        - "{{ osota_release }}"
+        - "{{ osota_state }}"
+
+    - name: Ensure the user service directory exists
+      ansible.builtin.file:
+        path: "{{ osota_unit_dir }}"
+        state: directory
+
+    - name: Install native executable
+      ansible.builtin.copy:
+        src: "{{ osota_build }}/bin/osota-linux"
+        dest: "{{ osota_release }}/osota"
+        remote_src: true
+        mode: "0700"
+      register: osota_binary
+
+    - name: Install compiled frontend
+      ansible.builtin.copy:
+        src: "{{ osota_build }}/web/dist/"
+        dest: "{{ osota_release }}/web/"
+        remote_src: true
+        mode: preserve
+
+    - name: Install systemd user units
+      ansible.builtin.template:
+        src: "{{ item }}.j2"
+        dest: "{{ osota_unit_dir }}/{{ item }}"
+        mode: "0600"
+      loop:
+        - osota.service
+        - osota-workspace.service
+      register: osota_units
+
+    - name: Activate the desktop service
+      ansible.builtin.systemd_service:
+        name: osota.service
+        scope: user
+        daemon_reload: true
+        enabled: true
+        state: "{{ 'restarted' if osota_binary.changed or osota_units.changed else 'started' }}"
+      environment:
+        XDG_RUNTIME_DIR: "/run/user/{{ ansible_facts.user_uid }}"
+
+    - name: Wait for the shared workspace to exist
+      ansible.builtin.wait_for:
+        path: "{{ osota_state }}/data/workspace"
+        timeout: 30
+
+    - name: Activate the isolated workspace
+      ansible.builtin.systemd_service:
+        name: osota-workspace.service
+        scope: user
+        enabled: true
+        state: "{{ 'restarted' if osota_units.changed else 'started' }}"
+      environment:
+        XDG_RUNTIME_DIR: "/run/user/{{ ansible_facts.user_uid }}"
+      tags: workspace
+
+    - name: Wait for the Terminal relay
+      ansible.builtin.wait_for:
+        path: "/run/user/{{ ansible_facts.user_uid }}/osota/terminal.sock"
+        timeout: 30
+      tags: workspace

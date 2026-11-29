@@ -1,0 +1,18 @@
+[Unit]
+Description=Osota isolated Linux workspace
+After=osota.service
+Wants=osota.service
+
+[Service]
+UMask=0077
+RuntimeDirectory=osota
+RuntimeDirectoryMode=0700
+ExecStartPre=/usr/bin/test -d {{ osota_state }}/data/workspace
+ExecStart=/usr/bin/docker run --rm --pull never --name osota-workspace --user {{ ansible_facts.user_uid }}:{{ ansible_facts.user_gid }} --network none --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,nosuid,nodev,mode=1777 --memory 2g --cpus 2 --pids-limit 256 --mount type=bind,source={{ osota_state }}/data/workspace,target=/workspace --mount type=bind,source=%t/osota,target=/run/osota {{ osota_image }}
+ExecStop=-/usr/bin/docker stop --time 5 osota-workspace
+Restart=on-failure
+RestartSec=3s
+TimeoutStopSec=15s
+
+[Install]
+WantedBy=default.target

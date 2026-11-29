@@ -1,0 +1,12 @@
+[Unit]
+Description=Osota private web desktop
+
+[Service]
+UMask=0077
+NoNewPrivileges=true
+ExecStart={{ osota_release }}/osota -listen {{ osota_listen }} -origin {{ osota_origin }} -owner {{ osota_owner }} -cert {{ osota_cert }} -key {{ osota_key }} -data {{ osota_state }}/data -assets {{ osota_release }}/web -terminal-socket %t/osota/terminal.sock
+Restart=on-failure
+RestartSec=3s
+
+[Install]
+WantedBy=default.target
