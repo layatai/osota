@@ -5,7 +5,7 @@ import "./ui.css";
 
 // ---- State (SwiftUI @State / Binding) ----------------------------------------------------
 
-type Effect = { run: () => void; deps: Set<Set<() => void>> };
+type Effect = { run: () => void; deps: Set<Set<() => void>>; disposed: boolean };
 let current: Effect | undefined;
 let scope: (() => void)[] | undefined;
 
@@ -39,7 +39,10 @@ export type Value<T> = T | (() => T);
 function effect(fn: () => void) {
   const self: Effect = {
     deps: new Set(),
+    disposed: false,
     run: () => {
+      // A State notifies from a snapshot, so a disposed effect can still be queued; never let it resubscribe.
+      if (self.disposed) return;
       for (const dep of self.deps) dep.delete(self.run);
       self.deps.clear();
       const previous = current;
@@ -48,7 +51,11 @@ function effect(fn: () => void) {
     },
   };
   self.run();
-  scope?.push(() => { for (const dep of self.deps) dep.delete(self.run); });
+  scope?.push(() => {
+    self.disposed = true;
+    for (const dep of self.deps) dep.delete(self.run);
+    self.deps.clear();
+  });
 }
 
 function bind<T>(value: Value<T>, apply: (value: T) => void) {
@@ -85,6 +92,7 @@ export type KeyPress = { key: string; event: KeyboardEvent };
 type Modifier = (element: HTMLElement) => HTMLElement;
 const px = (n: number) => `${n}px`;
 const PAINTED = "uiPainted";
+const CONTROLS = "button, input, select, textarea";
 
 // SwiftUI modifiers wrap the view, so order matters: `.background().padding()` pads outside the
 // background. We apply to the same element until a box modifier follows a paint modifier, then wrap.
@@ -156,8 +164,12 @@ export class View {
   }
   disabled(value: Value<boolean>): this {
     return this.modifier((e) => {
+      // Like SwiftUI, .disabled applies to every control inside the view, including wrapped ones
+      // (a Toggle renders a <label> around its <input>).
+      // ponytail: controls added later by ForEach are not covered; use .disabled on the row view.
       bind(value, (v) => {
-        if ("disabled" in e) (e as HTMLButtonElement).disabled = v;
+        const controls = e.matches(CONTROLS) ? [e] : [...e.querySelectorAll<HTMLElement>(CONTROLS)];
+        for (const control of controls) (control as HTMLButtonElement).disabled = v;
         e.toggleAttribute("aria-disabled", v);
       });
       return e;

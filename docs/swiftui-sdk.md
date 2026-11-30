@@ -123,8 +123,10 @@ Each step re-runs the frame gate and the cold-load gate. Osota UI must stay out 
   - TextField and Toggle bindings work in both directions.
   - Button actions run.
   - `dispose()` stops all updates.
+  - Rows replaced by a list stay disposed, even when they read the same state as the list.
+  - `.disabled()` reaches the input inside a Toggle.
 
-  Run it per the header comment. All 11 checks pass. When a DOM test runner is added, the check becomes a regular test.
+  Run it per the header comment. All 14 checks pass. When a DOM test runner is added, the check becomes a regular test.
 
 ## Open questions
 

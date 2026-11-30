@@ -58,5 +58,30 @@ dispose();
 count.value = 99;
 results.disposeStopsUpdates = detached.textContent === "n=4" && !host.contains(element);
 
+// Codex review: rows reading the same State as the list must not resurrect after replacement.
+{
+  const list = state([1, 2]);
+  const { element: el, dispose: done } = mount(document.createElement("div"), ForEach(() => list.value, (n) => Text(() => `${n}/${list.value.length}`)));
+  const stale = el.firstElementChild as HTMLElement;
+  list.value = [1, 2, 3];
+  list.value = [4];
+  done();
+  list.value = [5, 6];
+  results.replacedRowsStayDisposed = stale.textContent === "1/2" && el.textContent === "4/1";
+}
+// Codex review: .disabled reaches the input inside a Toggle.
+{
+  const flag = state(false);
+  const off = state(true);
+  const { element: el, dispose: done } = mount(host, Toggle("Off", flag.binding).disabled(() => off.value));
+  const box = el.querySelector("input") as HTMLInputElement;
+  box.click();
+  results.disabledToggleInert = box.disabled && flag.value === false;
+  off.value = false;
+  box.click();
+  results.reenabledToggleWorks = !box.disabled && flag.value === true;
+  done();
+}
+
 (window as unknown as { uiCheck: unknown }).uiCheck = results;
 console.table(results);
