@@ -62,12 +62,23 @@ func NewRelays(bind netip.AddrPort, origin *url.URL, config *tls.Config, authori
 var ErrRelayUnavailable = errors.New("Could not open a Browser relay on the server")
 
 func (m *Relays) Open(value string) (Route, error) {
+	return m.open(value, false)
+}
+
+func (m *Relays) OpenHTML(value string) (Route, error) {
+	return m.open(value, true)
+}
+
+func (m *Relays) open(value string, intercept bool) (Route, error) {
 	normalized, err := address(value)
 	if err != nil {
 		return Route{}, err
 	}
 	target, _ := url.Parse(normalized)
 	key := target.Scheme + "://" + target.Host
+	if intercept {
+		key += "\x00html"
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.closed {
@@ -86,7 +97,7 @@ func (m *Relays) Open(value string) (Route, error) {
 		if len(m.routes) >= maxRoutes {
 			return Route{}, errors.New("Too many Browser sites are open. Try again after an idle site expires.")
 		}
-		route, err = m.listen(target)
+		route, err = m.listen(target, intercept)
 		if err != nil {
 			return Route{}, fmt.Errorf("%w: %v", ErrRelayUnavailable, err)
 		}
@@ -114,7 +125,7 @@ func (m *Relays) Close() {
 	clear(m.routes)
 }
 
-func (m *Relays) listen(target *url.URL) (*relay, error) {
+func (m *Relays) listen(target *url.URL, intercept bool) (*relay, error) {
 	var nonce [16]byte
 	if _, err := rand.Read(nonce[:]); err != nil {
 		return nil, err
@@ -126,7 +137,7 @@ func (m *Relays) listen(target *url.URL) (*relay, error) {
 	port := uint16(listener.Addr().(*net.TCPAddr).Port)
 	host := net.JoinHostPort(m.origin.Hostname(), strconv.Itoa(int(port)))
 	route := &relay{origin: "https://" + host, port: port, start: hex.EncodeToString(nonce[:])}
-	proxy := m.proxy(route, &url.URL{Scheme: target.Scheme, Host: target.Host})
+	proxy := m.proxy(route, &url.URL{Scheme: target.Scheme, Host: target.Host}, intercept)
 	route.server = &http.Server{
 		TLSConfig: m.tls.Clone(), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: time.Minute, MaxHeaderBytes: 32 * 1024,
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -166,6 +177,12 @@ func (m *Relays) listen(target *url.URL) (*relay, error) {
 				http.Error(w, "Open this site from Osota first", http.StatusForbidden)
 				return
 			}
+			if intercept && r.Method == http.MethodGet && r.URL.Path == interceptorPath {
+				w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+				w.Header().Set("X-Content-Type-Options", "nosniff")
+				_, _ = w.Write([]byte(relayInterceptor))
+				return
+			}
 			proxy.ServeHTTP(w, r)
 		}),
 	}
@@ -173,7 +190,7 @@ func (m *Relays) listen(target *url.URL) (*relay, error) {
 	return route, nil
 }
 
-func (m *Relays) proxy(route *relay, target *url.URL) *httputil.ReverseProxy {
+func (m *Relays) proxy(route *relay, target *url.URL, intercept bool) *httputil.ReverseProxy {
 	jar, _ := cookiejar.New(&cookiejar.Options{PublicSuffixList: publicsuffix.List})
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.Proxy = nil
@@ -186,6 +203,9 @@ func (m *Relays) proxy(route *relay, target *url.URL) *httputil.ReverseProxy {
 			r.SetURL(target)
 			r.Out.Header.Del("Cookie")
 			r.Out.Header.Del("Referer")
+			if intercept && isDocumentRequest(r.In) {
+				r.Out.Header.Del("Accept-Encoding")
+			}
 			if r.Out.Header.Get("Origin") == route.origin {
 				r.Out.Header.Set("Origin", target.Scheme+"://"+target.Host)
 			}
@@ -200,13 +220,17 @@ func (m *Relays) proxy(route *relay, target *url.URL) *httputil.ReverseProxy {
 			r.Header.Del("Referrer-Policy")
 			r.Header.Del("Clear-Site-Data")
 			if location, err := r.Location(); err == nil &&
-				location.Scheme == target.Scheme && strings.EqualFold(location.Host, target.Host) {
+				location.Scheme == target.Scheme && strings.EqualFold(location.Hostname(), target.Hostname()) &&
+				originPort(location) == originPort(target) {
 				r.Header.Set("Location", route.origin+requestPath(location))
+			}
+			if intercept {
+				return interceptHTMLResponse(r, route.origin, m.origin, target)
 			}
 			return nil
 		},
 		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, _ error) {
-			http.Error(w, "Dellom could not reach this site. Check the hostname, port, and HTTP or HTTPS scheme.", http.StatusBadGateway)
+			http.Error(w, "The server could not reach this site. Check the hostname, port, and HTTP or HTTPS scheme.", http.StatusBadGateway)
 		},
 	}
 }

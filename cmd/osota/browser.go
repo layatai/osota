@@ -14,12 +14,17 @@ import (
 func registerBrowser(mux *http.ServeMux, relays *browser.Relays, wt *webtransport.Server) {
 	mux.HandleFunc("POST /api/browser/open", func(w http.ResponseWriter, r *http.Request) {
 		var input struct {
-			Address string `json:"address"`
+			Address   string `json:"address"`
+			Intercept bool   `json:"intercept"`
 		}
 		if !decode(w, r, &input) {
 			return
 		}
-		route, err := relays.Open(input.Address)
+		open := relays.Open
+		if input.Intercept {
+			open = relays.OpenHTML
+		}
+		route, err := open(input.Address)
 		if err == nil {
 			reply(w, route, nil)
 			return

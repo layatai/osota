@@ -1,18 +1,13 @@
 import { element, json, previewTransportOptions, request, type AppInstance } from "../shared";
 import { Button, HStack, Image, mount as mountView, state, Text, TextField, VStack } from "../ui";
-import { renderBrowserHTML, type HTMLSnapshot } from "./browser-html";
-import { browserHTMLImages } from "./browser-html-images";
 import { receiveBrowserVideo } from "./browser-video";
 
 type Route = { address: string; url: string };
-type RenderMode = "stream" | "read" | "html";
+type RenderMode = "stream" | "read";
 type RenderMessage =
   | { type: "ready" }
   | { type: "error" | "location"; text: string }
   | { type: "snapshot" | "snapshot-error"; text: string; requestID: number }
-  | { type: "html"; html: HTMLSnapshot; requestID: number; version: number }
-  | { type: "html-image"; requestID: number; version: number; assetID: number; mime?: string; data?: string }
-  | { type: "html-error"; text: string; requestID: number }
   | { type: "video-unavailable"; text: string; version: number }
   | { type: "frame"; data: string; width: number; height: number; version?: number };
 
@@ -55,15 +50,12 @@ export function mount(host: HTMLElement): AppInstance {
   readerFrame.setAttribute("sandbox", "");
   readerFrame.referrerPolicy = "no-referrer";
   readerFrame.hidden = true;
-  const htmlPage = element("div", "browser-html-page");
-  htmlPage.setAttribute("role", "region");
-  htmlPage.setAttribute("aria-label", "Interactive HTML page");
-  htmlPage.hidden = true;
-  viewport.append(iframe, pixels, readerFrame, htmlPage);
+  viewport.append(iframe, pixels, readerFrame);
   const address = state("");
   const status = state("Enter a site or a server address such as localhost:3000.");
   const activeRoute = state<Route | undefined>(undefined);
   const rendering = state<RenderMode | undefined>(undefined);
+  const htmlIframe = state(false);
   const history: string[] = [];
   const index = state(-1);
   const length = state(0);
@@ -73,9 +65,6 @@ export function mount(host: HTMLElement): AppInstance {
   let renderAttempt = 0;
   let ready = false;
   let snapshotRequest = 0;
-  let htmlRequest = 0;
-  let htmlDocument = 0;
-  let htmlScrollTimer = 0;
   let streamVersion = 0;
   let videoEnabled = false;
   let writer: WritableStreamDefaultWriter<Uint8Array> | undefined;
@@ -92,20 +81,6 @@ export function mount(host: HTMLElement): AppInstance {
     const connection = renderConnection;
     void writer.write(encoder.encode(JSON.stringify(command) + "\n")).catch(() => connection?.close());
   }
-  const htmlImages = browserHTMLImages(htmlPage, (assetID) => {
-    if (rendering.value === "html" && htmlDocument) send({ type: "html-image", requestID: htmlRequest, version: htmlDocument, assetID });
-  });
-  htmlPage.addEventListener("scroll", () => {
-    window.clearTimeout(htmlScrollTimer);
-    const requestID = htmlRequest;
-    const version = htmlDocument;
-    htmlScrollTimer = window.setTimeout(() => {
-      if (rendering.value === "html" && requestID === htmlRequest && version === htmlDocument) {
-        send({ type: "html-scroll", requestID, version, y: htmlPage.scrollTop });
-      }
-    }, 130);
-  });
-
   function resize() {
     const { clientWidth: width, clientHeight: height } = viewport;
     if (width && height) send({ type: "resize", width, height });
@@ -127,7 +102,6 @@ export function mount(host: HTMLElement): AppInstance {
     pixels.hidden = true;
     clearVideo();
     clearReader();
-    clearHTML();
   }
 
   async function navigate(value: string, addToHistory = true) {
@@ -136,7 +110,6 @@ export function mount(host: HTMLElement): AppInstance {
       pendingAddress = value;
       if (ready) {
         if (rendering.value === "read") readSnapshot(value);
-        else if (rendering.value === "html") showHTML(value);
         else send({ type: "navigate", address: value });
       }
       if (addToHistory) remember(value);
@@ -147,10 +120,12 @@ export function mount(host: HTMLElement): AppInstance {
     navigation = current;
     status.value = "Opening through the server…";
     try {
-      const route = await request<Route>("/api/browser/open", { ...json("POST", { address: value }), signal: current.signal });
+      const intercept = htmlIframe.value;
+      const route = await request<Route>("/api/browser/open", { ...json("POST", { address: value, intercept }), signal: current.signal });
       if (current.signal.aborted) return;
       activeRoute.value = route;
       address.value = route.address;
+      iframe.title = intercept ? "HTML website" : "Website";
       iframe.hidden = false;
       iframe.src = route.url;
       if (addToHistory) remember(route.address);
@@ -181,20 +156,6 @@ export function mount(host: HTMLElement): AppInstance {
     readerFrame.removeAttribute("srcdoc");
   }
 
-  function clearHTML() {
-    htmlPage.hidden = true;
-    htmlPage.shadowRoot?.replaceChildren();
-    window.clearTimeout(htmlScrollTimer);
-    htmlImages.reset();
-    htmlDocument = 0;
-  }
-
-  function showHTML(destination?: string) {
-    clearHTML();
-    status.value = "Preparing HTML view…";
-    send({ type: "html", address: destination, requestID: ++htmlRequest });
-  }
-
   function clearVideo() {
     streamVersion++;
     canvas.hidden = true;
@@ -215,16 +176,12 @@ export function mount(host: HTMLElement): AppInstance {
   function displayRenderMode(mode: RenderMode, destination?: string) {
     pixels.hidden = mode !== "stream";
     clearVideo();
-    clearHTML();
     if (mode === "read") {
       readSnapshot(destination);
     } else {
       clearReader();
-      if (mode === "html") showHTML(destination);
-      else {
-        status.value = "Opening interactive view…";
-        send({ type: "stream", address: destination, version: streamVersion });
-      }
+      status.value = "Opening interactive view…";
+      send({ type: "stream", address: destination, version: streamVersion });
     }
   }
 
@@ -335,34 +292,6 @@ export function mount(host: HTMLElement): AppInstance {
               case "snapshot-error":
                 if (rendering.value === "read" && message.requestID === snapshotRequest) status.value = message.text;
                 break;
-              case "html": {
-                if (rendering.value !== "html" || message.requestID !== htmlRequest) break;
-                htmlPage.hidden = false;
-                const { requestID, version } = message;
-                const sameDocument = htmlDocument === version;
-                if (sameDocument) htmlImages.begin();
-                else htmlImages.reset();
-                htmlDocument = version;
-                renderBrowserHTML(htmlPage, message.html, (action) => {
-                  if (rendering.value === "html" && requestID === htmlRequest && version === htmlDocument) {
-                    send({ type: "html-action", requestID, version, action });
-                  }
-                }, sameDocument, htmlImages.observe);
-                status.value = message.html.truncated ? "This page reached the HTML rendering limit." :
-                  message.html.partial ? "Some embedded content is unavailable in HTML mode." : "";
-                break;
-              }
-              case "html-image":
-                if (rendering.value === "html" && message.requestID === htmlRequest && message.version === htmlDocument) {
-                  htmlImages.receive(message.assetID, message.mime, message.data);
-                }
-                break;
-              case "html-error":
-                if (rendering.value === "html" && message.requestID === htmlRequest) {
-                  clearHTML();
-                  status.value = message.text;
-                }
-                break;
               case "error":
                 reportedError = true;
                 status.value = message.text;
@@ -449,10 +378,17 @@ export function mount(host: HTMLElement): AppInstance {
   const tool = (label: string, systemName: string, action: () => void) =>
     Button(Image({ systemName }), action).buttonStyle("plain").className("browser-tool")
       .accessibilityLabel(label).help(label);
-  const modeButton = (mode: RenderMode | undefined, title: string, label: string, systemName: string, action: () => void) =>
+  function selectFrameMode(intercept: boolean) {
+    if (!rendering.value && htmlIframe.value === intercept) return;
+    stopRenderer();
+    htmlIframe.value = intercept;
+    void navigate(address.value, false);
+  }
+
+  const modeButton = (mode: RenderMode | "page" | "html", title: string, label: string, systemName: string, action: () => void) =>
     Button(HStack({ spacing: 4 }, Image({ systemName }), Text(title).className("browser-mode-text")), action)
       .buttonStyle("plain").className("browser-mode").accessibilityLabel(label).help(label)
-      .accessibilityAddTraits("isSelected", () => rendering.value === mode);
+      .accessibilityAddTraits("isSelected", () => (rendering.value ?? (htmlIframe.value ? "html" : "page")) === mode);
 
   const controls = VStack({ alignment: "leading", spacing: 0 },
     HStack({ spacing: 10 },
@@ -476,14 +412,10 @@ export function mount(host: HTMLElement): AppInstance {
       ).frame({ maxWidth: Infinity }).className("browser-address"),
       HStack({ spacing: 6 },
         HStack({ spacing: 2 },
-          modeButton(undefined, "Page", "Use Chrome", "rectangle", () => {
-            if (!rendering.value) return;
-            stopRenderer();
-            void navigate(address.value, false);
-          }),
+          modeButton("page", "Page", "Use Chrome", "rectangle", () => selectFrameMode(false)),
           modeButton("read", "Reader", "Read-only view", "doc.text", () => { void renderOnServer("read"); })
             .disabled(() => !address.value.trim()),
-          modeButton("html", "HTML", "HTML view", "chevron.left.forwardslash.chevron.right", () => { void renderOnServer("html"); })
+          modeButton("html", "HTML", "HTML view", "chevron.left.forwardslash.chevron.right", () => selectFrameMode(true))
             .disabled(() => !address.value.trim()),
           modeButton("stream", "Interactive", "Render on Dellom", "desktopcomputer", () => { void renderOnServer("stream"); })
             .disabled(() => !address.value.trim()),

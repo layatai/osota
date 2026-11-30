@@ -1,0 +1,131 @@
+package browser
+
+import (
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/netip"
+	"net/url"
+	"strings"
+	"testing"
+)
+
+func TestInterceptMarkupPreservesUpstreamResourcesAndPolicyOrder(t *testing.T) {
+	upstream, _ := url.Parse("http://dev.test:3000")
+	relay := "https://osota.test:46000"
+	source := `<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="script-src 'self'">
+<link rel="stylesheet" href="http://dev.test:3000/site.css"><script src="http://dev.test:3000/site.js"></script></head>
+<body><img srcset="//dev.test:3000/a.png 1x, https://cdn.example/a.png 2x">
+<form action="http://dev.test:3000/save?x=1&amp;y=2"><img src="https://cdn.example/a.png"></form>
+<a href="http://dev.test:3001/other">Another service</a><a href="/relative">Relative</a></body></html>`
+	got := string(interceptMarkup([]byte(source), relay, upstream))
+	for _, expected := range []string{
+		relay + "/site.css", relay + "/site.js", relay + "/a.png 1x",
+		relay + "/save?x=1&amp;y=2", "https://cdn.example/a.png", "http://dev.test:3001/other", `href="/relative"`,
+	} {
+		if !strings.Contains(got, expected) {
+			t.Errorf("page missing %q: %s", expected, got)
+		}
+	}
+	meta := strings.Index(got, "<meta")
+	bridge := strings.Index(got, relay+interceptorPath)
+	script := strings.Index(got, relay+"/site.js")
+	if !(meta >= 0 && meta < bridge && bridge < script) {
+		t.Fatalf("interceptor must run after the site CSP and before the app script: %s", got)
+	}
+}
+
+func TestFramePolicyRecognizesExplicitDenials(t *testing.T) {
+	parent, _ := url.Parse("https://osota.example:8443")
+	for _, test := range []struct {
+		name, csp, xfo string
+		blocked        bool
+	}{
+		{"legacy", "", "SAMEORIGIN", true},
+		{"none", "frame-ancestors 'none'; default-src 'self'", "", true},
+		{"different site", "frame-ancestors https://*.vnexpress.net https://vnexpress.net", "SAMEORIGIN", true},
+		{"explicit opt-in", "frame-ancestors https://osota.example:8443", "DENY", false},
+		{"unknown form", "frame-ancestors *.example", "", false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			headers := http.Header{}
+			if test.csp != "" {
+				headers.Set("Content-Security-Policy", test.csp)
+			}
+			if test.xfo != "" {
+				headers.Set("X-Frame-Options", test.xfo)
+			}
+			if got := frameBlocked(headers, parent); got != test.blocked {
+				t.Fatalf("frameBlocked = %t, want %t", got, test.blocked)
+			}
+		})
+	}
+}
+
+func TestHTMLFetchFragmentsAreNotInterceptedAsDocuments(t *testing.T) {
+	req := httptest.NewRequest(http.MethodGet, "https://relay.example/fragment", nil)
+	req.Header.Set("Accept", "text/html")
+	req.Header.Set("Sec-Fetch-Dest", "empty")
+	if isDocumentRequest(req) {
+		t.Fatal("HTML fragment requested by Fetch would receive the document interceptor")
+	}
+}
+
+func TestHTMLRelayInterceptsDocumentsWithoutServingDeniedFrames(t *testing.T) {
+	parent, _ := url.Parse("https://127.0.0.1:8443")
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		if r.URL.Path == "/denied" {
+			w.Header().Set("X-Frame-Options", "DENY")
+			w.Header().Set("Content-Security-Policy", "frame-ancestors 'none'")
+			_, _ = io.WriteString(w, "<p>Private upstream body</p>")
+			return
+		}
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; frame-ancestors "+parent.String())
+		_, _ = io.WriteString(w, "<p>Allowed page</p>")
+	}))
+	defer upstream.Close()
+	cert := httptest.NewTLSServer(http.NotFoundHandler())
+	defer cert.Close()
+	relays := NewRelays(netip.MustParseAddrPort("127.0.0.1:8443"), parent, cert.TLS, func(_ *http.Request, _ string) bool { return true })
+	defer relays.Close()
+	route, err := relays.OpenHTML(upstream.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := cert.Client()
+	get := func(address, dest string) (*http.Response, string) {
+		t.Helper()
+		req, _ := http.NewRequest(http.MethodGet, address, nil)
+		req.Header.Set("Sec-Fetch-Dest", dest)
+		res, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		body, err := io.ReadAll(res.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res, string(body)
+	}
+	allowed, body := get(route.URL, "iframe")
+	if allowed.StatusCode != http.StatusOK || !strings.Contains(body, interceptorPath) ||
+		!strings.Contains(strings.Join(allowed.Header.Values("Content-Security-Policy"), " "), "default-src 'self'") {
+		t.Fatalf("unexpected allowed page status %d, headers %v and body %s", allowed.StatusCode, allowed.Header, body)
+	}
+	origin, _ := url.Parse(allowed.Request.URL.Scheme + "://" + allowed.Request.URL.Host)
+	denied, body := get(origin.String()+"/denied", "iframe")
+	if denied.StatusCode != http.StatusForbidden || !strings.Contains(body, "This site blocks embedding") ||
+		strings.Contains(body, "Private upstream body") {
+		t.Fatalf("framing denial was not isolated: %d %s", denied.StatusCode, body)
+	}
+	top, body := get(origin.String()+"/denied", "document")
+	if top.Header.Get("X-Frame-Options") != "DENY" || !strings.Contains(body, "Private upstream body") {
+		t.Fatalf("top-level navigation lost the site's framing policy or content: %v %s", top.Header, body)
+	}
+	script, body := get(origin.String()+interceptorPath, "script")
+	if script.Header.Get("Content-Type") != "text/javascript; charset=utf-8" || !strings.Contains(body, "XMLHttpRequest.prototype.open") {
+		t.Fatalf("interceptor from the isolated relay is missing: %v", script.Header)
+	}
+}
