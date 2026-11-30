@@ -99,9 +99,11 @@ export function mount(host: HTMLElement, context: AppContext): AppInstance {
         conflicted.value = true
         say('File changed on disk', true)
       } else {
-        const kept = selection.value
+        const { start, end } = selection.value
         setFile(checkedPath, checkedLocation, next)
-        selection.value = kept
+        // A fresh object, so the State notifies and the TextEditor restores the caret
+        // that the new text moved to the end.
+        selection.value = { start, end }
         say('Updated from disk')
       }
     } catch (error) {
