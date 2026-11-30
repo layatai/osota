@@ -1,11 +1,27 @@
 import { element, json, previewTransportOptions, request, type AppInstance } from "../shared";
-import { Button, HStack, mount as mountView, state, Text, TextField, VStack } from "../ui";
+import { Button, HStack, Image, mount as mountView, state, Text, TextField, VStack } from "../ui";
 
 type Route = { address: string; url: string };
+type RenderMode = "stream" | "read";
 type RenderMessage =
   | { type: "ready" }
   | { type: "error" | "location"; text: string }
-  | { type: "frame"; data: string; width: number; height: number };
+  | { type: "snapshot" | "snapshot-error"; text: string; requestID: number }
+  | { type: "frame"; data: string; width: number; height: number; version?: number };
+
+const readerDocument = `<!doctype html><html lang="en"><meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Read-only page</title>
+  <style>
+    :root { color-scheme: light dark; }
+    body { box-sizing: border-box; max-width: 72ch; margin: 0 auto; padding: 24px; font: 16px/1.65 system-ui, sans-serif; overflow-wrap: anywhere; }
+    h1, h2, h3 { line-height: 1.25; }
+    pre { overflow-x: auto; padding: 12px; background: color-mix(in srgb, CanvasText 7%, Canvas); }
+    blockquote { margin-inline: 0; padding-inline-start: 16px; border-inline-start: 3px solid GrayText; }
+    table { border-collapse: collapse; }
+    th, td { padding: 4px 8px; border: 1px solid GrayText; text-align: start; }
+  </style><body>`;
 
 export function mount(host: HTMLElement): AppInstance {
   const app = element("div", "os-surface browser-app");
@@ -20,11 +36,16 @@ export function mount(host: HTMLElement): AppInstance {
   image.draggable = false;
   image.tabIndex = 0;
   image.hidden = true;
-  viewport.append(iframe, image);
+  const readerFrame = element("iframe");
+  readerFrame.title = "Read-only website";
+  readerFrame.setAttribute("sandbox", "");
+  readerFrame.referrerPolicy = "no-referrer";
+  readerFrame.hidden = true;
+  viewport.append(iframe, image, readerFrame);
   const address = state("");
   const status = state("Enter a site or a server address such as localhost:3000.");
   const activeRoute = state<Route | undefined>(undefined);
-  const rendering = state(false);
+  const rendering = state<RenderMode | undefined>(undefined);
   const history: string[] = [];
   const index = state(-1);
   const length = state(0);
@@ -32,6 +53,9 @@ export function mount(host: HTMLElement): AppInstance {
   let navigation: AbortController | undefined;
   let renderConnection: WebTransport | undefined;
   let renderAttempt = 0;
+  let ready = false;
+  let snapshotRequest = 0;
+  let streamVersion = 0;
   let writer: WritableStreamDefaultWriter<Uint8Array> | undefined;
   let pendingAddress = "";
   let frameWidth = 0;
@@ -43,7 +67,8 @@ export function mount(host: HTMLElement): AppInstance {
 
   function send(command: object) {
     if (!writer || writer.desiredSize === null) return;
-    void writer.write(encoder.encode(JSON.stringify(command) + "\n")).catch(() => renderConnection?.close());
+    const connection = renderConnection;
+    void writer.write(encoder.encode(JSON.stringify(command) + "\n")).catch(() => connection?.close());
   }
 
   function resize() {
@@ -59,21 +84,24 @@ export function mount(host: HTMLElement): AppInstance {
 
   function stopRenderer() {
     renderAttempt++;
-    rendering.value = false;
+    rendering.value = undefined;
+    ready = false;
     writer = undefined;
     renderConnection?.close();
     renderConnection = undefined;
     image.hidden = true;
-    image.removeAttribute("src");
-    frameWidth = 0;
-    frameHeight = 0;
+    clearVideo();
+    clearReader();
   }
 
   async function navigate(value: string, addToHistory = true) {
     if (!value.trim()) return;
     if (rendering.value) {
       pendingAddress = value;
-      send({ type: "navigate", address: value });
+      if (ready) {
+        if (rendering.value === "read") readSnapshot(value);
+        else send({ type: "navigate", address: value });
+      }
       if (addToHistory) remember(value);
       return;
     }
@@ -89,7 +117,7 @@ export function mount(host: HTMLElement): AppInstance {
       iframe.hidden = false;
       iframe.src = route.url;
       if (addToHistory) remember(route.address);
-      status.value = "If the website blocks embedding, open it in Chrome or render it on Dellom.";
+      status.value = "";
     } catch (error) {
       if (!current.signal.aborted) status.value = error instanceof Error ? error.message : "Could not open the website.";
     }
@@ -111,15 +139,50 @@ export function mount(host: HTMLElement): AppInstance {
     void navigate(destination, false);
   }
 
-  async function renderOnServer() {
+  function clearReader() {
+    readerFrame.hidden = true;
+    readerFrame.removeAttribute("srcdoc");
+  }
+
+  function clearVideo() {
+    streamVersion++;
+    image.removeAttribute("src");
+    frameWidth = 0;
+    frameHeight = 0;
+  }
+
+  function readSnapshot(destination?: string) {
+    clearReader();
+    status.value = "Preparing the read-only view…";
+    send({ type: "read", address: destination, requestID: ++snapshotRequest });
+  }
+
+  function displayRenderMode(mode: RenderMode, destination?: string) {
+    image.hidden = mode !== "stream";
+    clearVideo();
+    if (mode === "read") {
+      readSnapshot(destination);
+    } else {
+      clearReader();
+      status.value = "Opening interactive view…";
+      send({ type: "stream", address: destination, version: streamVersion });
+    }
+  }
+
+  async function renderOnServer(mode: RenderMode) {
     const value = address.value.trim();
-    if (!value || rendering.value || disposed) return;
+    if (!value || rendering.value === mode || disposed) return;
+    if (rendering.value) {
+      rendering.value = mode;
+      if (ready) displayRenderMode(mode);
+      return;
+    }
     if (!("WebTransport" in window)) {
       status.value = "Server rendering requires WebTransport.";
       return;
     }
     navigation?.abort();
-    rendering.value = true;
+    rendering.value = mode;
     const attempt = ++renderAttempt;
     pendingAddress = value;
     status.value = "Starting Chromium on Dellom…";
@@ -137,6 +200,7 @@ export function mount(host: HTMLElement): AppInstance {
       await connection.ready;
       if (disposed || attempt !== renderAttempt) return;
       const stream = await connection.createBidirectionalStream();
+      if (disposed || attempt !== renderAttempt) return;
       writer = stream.writable.getWriter();
       const reader = stream.readable.pipeThrough(new TextDecoderStream()).getReader();
       let buffer = "";
@@ -153,18 +217,28 @@ export function mount(host: HTMLElement): AppInstance {
             switch (message.type) {
               case "ready":
                 clearTimeout(timeout);
-                status.value = "Rendering on Dellom.";
+                ready = true;
                 iframe.hidden = true;
                 iframe.removeAttribute("src");
-                image.hidden = false;
                 resize();
-                send({ type: "navigate", address: pendingAddress });
+                displayRenderMode(rendering.value!, pendingAddress);
                 remember(pendingAddress);
                 break;
               case "frame":
+                if (rendering.value !== "stream" || (message.version !== undefined && message.version !== streamVersion)) break;
                 frameWidth = message.width;
                 frameHeight = message.height;
                 image.src = "data:image/jpeg;base64," + message.data;
+                if (status.value === "Opening interactive view…") status.value = "";
+                break;
+              case "snapshot":
+                if (rendering.value !== "read" || message.requestID !== snapshotRequest) break;
+                readerFrame.srcdoc = readerDocument + message.text + "</body></html>";
+                readerFrame.hidden = false;
+                status.value = "";
+                break;
+              case "snapshot-error":
+                if (rendering.value === "read" && message.requestID === snapshotRequest) status.value = message.text;
                 break;
               case "error":
                 reportedError = true;
@@ -172,7 +246,7 @@ export function mount(host: HTMLElement): AppInstance {
                 break;
               case "location":
                 address.value = message.text;
-                status.value = "Rendering on Dellom.";
+                if (status.value === "Opening interactive view…") status.value = "";
                 break;
             }
           }
@@ -240,37 +314,64 @@ export function mount(host: HTMLElement): AppInstance {
     });
   }
 
-  const controls = VStack({ alignment: "leading", spacing: 4 },
-    HStack({ spacing: 5 },
-      Button("Back", () => step(-1)).disabled(() => index.value <= 0),
-      Button("Forward", () => step(1)).disabled(() => index.value + 1 >= length.value),
-      TextField("Website address", address.binding).attribute("inputmode", "url").attribute("spellcheck", "false")
-        .modifier((node) => { addressField = node; return node; })
-        .onKeyPress(({ key, event }) => {
-          if (key !== "Enter" || event.isComposing) return "ignored";
-          void navigate(address.value);
-          return "handled";
-        }).frame({ maxWidth: Infinity }),
-      Button("Go", () => { void navigate(address.value); }),
+  function reload() {
+    if (rendering.value === "read") {
+      if (ready) readSnapshot();
+      return;
+    }
+    if (rendering.value) send({ type: "reload" });
+    else if (activeRoute.value) iframe.src = activeRoute.value.url;
+  }
+
+  const tool = (label: string, systemName: string, action: () => void) =>
+    Button(Image({ systemName }), action).buttonStyle("plain").className("browser-tool")
+      .accessibilityLabel(label).help(label);
+  const modeButton = (mode: RenderMode | undefined, title: string, label: string, systemName: string, action: () => void) =>
+    Button(HStack({ spacing: 4 }, Image({ systemName }), Text(title).className("browser-mode-text")), action)
+      .buttonStyle("plain").className("browser-mode").accessibilityLabel(label).help(label)
+      .accessibilityAddTraits("isSelected", () => rendering.value === mode);
+
+  const controls = VStack({ alignment: "leading", spacing: 0 },
+    HStack({ spacing: 10 },
+      HStack({ spacing: 2 },
+        tool("Back", "chevron.left", () => step(-1)).disabled(() => index.value <= 0),
+        tool("Forward", "chevron.right", () => step(1)).disabled(() => index.value + 1 >= length.value),
+      ),
+      HStack({ spacing: 2 },
+        TextField("Website address", address.binding).attribute("inputmode", "url").attribute("spellcheck", "false")
+          .modifier((node) => { addressField = node; return node; })
+          .onKeyPress(({ key, event }) => {
+            if (key !== "Enter" || event.isComposing) return "ignored";
+            void navigate(address.value);
+            return "handled";
+          }).frame({ maxWidth: Infinity }),
+        tool("Go", "arrow.right", () => { void navigate(address.value); }).disabled(() => !address.value.trim()),
+        tool("Reload", "arrow.clockwise", reload)
+          .accessibilityLabel(() => rendering.value === "read" ? "Refresh snapshot" : "Reload")
+          .attribute("title", () => rendering.value === "read" ? "Refresh snapshot" : "Reload")
+          .disabled(() => !rendering.value && !activeRoute.value),
+      ).frame({ maxWidth: Infinity }).className("browser-address"),
+      HStack({ spacing: 6 },
+        HStack({ spacing: 2 },
+          modeButton(undefined, "Page", "Use Chrome", "rectangle", () => {
+            if (!rendering.value) return;
+            stopRenderer();
+            void navigate(address.value, false);
+          }),
+          modeButton("read", "Reader", "Read-only view", "doc.text", () => { void renderOnServer("read"); })
+            .disabled(() => !address.value.trim()),
+          modeButton("stream", "Interactive", "Render on Dellom", "desktopcomputer", () => { void renderOnServer("stream"); })
+            .disabled(() => !address.value.trim()),
+        ).className("browser-mode-group").attribute("role", "group").accessibilityLabel("Page display"),
+        tool("Open in Chrome", "arrow.up.right", () => {
+          const route = activeRoute.value;
+          if (route) window.open(route.url, "_blank", "noopener,noreferrer");
+        }).disabled(() => !activeRoute.value),
+      ),
     ).frame({ maxWidth: Infinity }).className("browser-toolbar"),
-    HStack({ spacing: 6 },
-      Button("Open in Chrome", () => {
-        const route = activeRoute.value;
-        if (route) window.open(route.url, "_blank", "noopener,noreferrer");
-      }).disabled(() => !activeRoute.value),
-      Button("Render on Dellom", () => { void renderOnServer(); }).hidden(() => rendering.value)
-        .disabled(() => !address.value.trim()),
-      Button("Use Chrome", () => {
-        stopRenderer();
-        void navigate(address.value, false);
-      }).hidden(() => !rendering.value),
-      Button("Reload", () => {
-        if (rendering.value) send({ type: "reload" });
-        else if (activeRoute.value) iframe.src = activeRoute.value.url;
-      }),
-    ).className("browser-actions"),
-    Text(() => status.value).accessibilityAddTraits("updatesFrequently").font("caption").className("browser-status"),
-  ).frame({ maxWidth: Infinity });
+    Text(() => status.value).accessibilityAddTraits("updatesFrequently").font("caption")
+      .className("browser-status").hidden(() => !status.value),
+  ).frame({ maxWidth: Infinity }).className("browser-chrome");
   const { dispose } = mountView(app, controls);
   app.append(viewport);
   host.append(app);

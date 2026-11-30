@@ -21,6 +21,8 @@ import (
 
 type renderInput struct {
 	Type                            string
+	RequestID                       int
+	Version                         uint32
 	Address, Event, Key, Code, Text string
 	Button                          input.MouseButton
 	X, Y, DeltaX, DeltaY            float64
@@ -29,11 +31,13 @@ type renderInput struct {
 }
 
 type renderOutput struct {
-	Type   string  `json:"type"`
-	Text   string  `json:"text,omitempty"`
-	Data   []byte  `json:"data,omitempty"`
-	Width  float64 `json:"width,omitempty"`
-	Height float64 `json:"height,omitempty"`
+	Type      string  `json:"type"`
+	RequestID int     `json:"requestID,omitempty"`
+	Version   uint32  `json:"version,omitempty"`
+	Text      string  `json:"text,omitempty"`
+	Data      []byte  `json:"data,omitempty"`
+	Width     float64 `json:"width,omitempty"`
+	Height    float64 `json:"height,omitempty"`
 }
 
 type RenderStream interface {
@@ -43,7 +47,8 @@ type RenderStream interface {
 
 func Render(ctx context.Context, stream RenderStream) error {
 	output := json.NewEncoder(stream)
-	send := func(message renderOutput) error {
+	output.SetEscapeHTML(false)
+	write := func(message renderOutput) error {
 		if err := stream.SetWriteDeadline(time.Now().Add(8 * time.Second)); err != nil {
 			return err
 		}
@@ -51,10 +56,24 @@ func Render(ctx context.Context, stream RenderStream) error {
 	}
 	chrome, closeChrome, err := renderer(ctx)
 	if err != nil {
-		_ = send(renderOutput{Type: "error", Text: "Could not start sandboxed Chromium on Dellom."})
+		_ = write(renderOutput{Type: "error", Text: "Could not start sandboxed Chromium on Dellom."})
 		return err
 	}
 	defer closeChrome()
+	videoQueue := make(chan renderOutput, 1)
+	controls := make(chan renderOutput, 4)
+	writerDone := make(chan error, 1)
+	go func() { writerDone <- writeRenderMessages(chrome, controls, videoQueue, write) }()
+	send := func(message renderOutput) error {
+		select {
+		case <-chrome.Done():
+			return chrome.Err()
+		case err := <-writerDone:
+			return err
+		case controls <- message:
+			return nil
+		}
+	}
 	target := chromedp.FromContext(chrome).Target
 	frames, cancelFrames := target.Subscribe(page.ScreencastFrame.Method)
 	defer cancelFrames()
@@ -67,29 +86,69 @@ func Render(ctx context.Context, stream RenderStream) error {
 			_, _ = chromedp.Call(chrome, page.HandleJavaScriptDialog, page.HandleJavaScriptDialogParams{Accept: false})
 		}
 	}()
-	quality := int64(72)
-	if _, err := chromedp.Call(chrome, page.StartScreencast, page.StartScreencastParams{
-		Format: page.StartScreencastFormatJpeg, Quality: &quality, MaxWidth: 1600, MaxHeight: 1000,
-	}); err != nil {
-		_ = send(renderOutput{Type: "error", Text: "Could not start Chromium’s page stream."})
-		return err
-	}
 	if err := send(renderOutput{Type: "ready"}); err != nil {
 		return err
 	}
 	commands := readRenderInput(chrome, stream)
+	screencasting := false
+	var streamVersion uint32
 	for {
 		select {
 		case <-chrome.Done():
 			return chrome.Err()
+		case err := <-writerDone:
+			return err
 		case command, ok := <-commands:
 			if !ok {
 				return nil
 			}
 			commandCtx, cancel := context.WithTimeout(chrome, 10*time.Second)
+			if command.Type == "read" {
+				var message renderOutput
+				message.Type, message.RequestID = "snapshot", command.RequestID
+				if screencasting {
+					if _, err := chromedp.Call(commandCtx, page.StopScreencast, cdp.Empty{}); err != nil {
+						cancel()
+						return err
+					}
+					screencasting = false
+					select {
+					case <-videoQueue:
+					default:
+					}
+				}
+				text, err := readerSnapshot(commandCtx, command.Address)
+				cancel()
+				if err != nil {
+					message.Type, message.Text = "snapshot-error", err.Error()
+				} else {
+					message.Text = text
+				}
+				if err := send(message); err != nil {
+					return err
+				}
+				continue
+			}
+			if command.Type == "stream" {
+				streamVersion = command.Version
+			}
+			if (command.Type == "stream" || command.Type == "navigate") && !screencasting {
+				quality := int64(72)
+				capture := page.StartScreencastParams{
+					Format: page.StartScreencastFormatJpeg, Quality: &quality, MaxWidth: 1600, MaxHeight: 1000,
+				}
+				if _, err := chromedp.Call(commandCtx, page.StartScreencast, capture); err != nil {
+					cancel()
+					if err := send(renderOutput{Type: "error", Text: "Could not start Chromium’s page stream."}); err != nil {
+						return err
+					}
+					continue
+				}
+				screencasting = true
+			}
 			err := handleRenderInput(commandCtx, command)
 			cancel()
-			if err != nil && command.Type == "navigate" {
+			if err != nil {
 				if err := send(renderOutput{Type: "error", Text: err.Error()}); err != nil {
 					return err
 				}
@@ -98,14 +157,17 @@ func Render(ctx context.Context, stream RenderStream) error {
 			if !ok {
 				return io.EOF
 			}
+			if !screencasting {
+				continue
+			}
 			var frame page.EventScreencastFrame
 			if err := json.Unmarshal(raw, &frame); err != nil {
 				return err
 			}
 			if frame.Metadata != nil {
-				if err := send(renderOutput{Type: "frame", Data: frame.Data, Width: frame.Metadata.DeviceWidth, Height: frame.Metadata.DeviceHeight}); err != nil {
-					return err
-				}
+				replaceVideoFrame(videoQueue, renderOutput{
+					Type: "frame", Data: frame.Data, Width: frame.Metadata.DeviceWidth, Height: frame.Metadata.DeviceHeight, Version: streamVersion,
+				})
 			}
 			ack, cancel := context.WithTimeout(chrome, 4*time.Second)
 			_, err := chromedp.Call(ack, page.ScreencastFrameAck, page.ScreencastFrameAckParams{SessionID: frame.SessionID})
@@ -185,7 +247,10 @@ func readRenderInput(ctx context.Context, stream io.Reader) <-chan renderInput {
 
 func handleRenderInput(ctx context.Context, command renderInput) error {
 	switch command.Type {
-	case "navigate":
+	case "navigate", "stream":
+		if command.Address == "" {
+			return nil
+		}
 		url, err := address(command.Address)
 		if err != nil {
 			return err
