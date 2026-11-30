@@ -2,19 +2,21 @@
 import { formatPattern, loadSettings as loadCalendarSettings, saveSettings as saveCalendarSettings, type CalendarSettings } from '../calendar/format'
 import {
   defaultDesktopSettings, loadDesktopSettings, saveDesktopSettings, wallpapers, type DesktopSettings, type Wallpaper,
+  loadWebApps, parseWebApp, saveWebApps, webAppsEvent,
 } from '../desktop-settings'
 import { defaultSettings as defaultCalendarSettings } from '../calendar/format'
 import type { AppContext, AppInstance } from '../shared'
 import {
-  Button, Color, ColorPicker, CommandMenu, Form, HStack, Image, LabeledContent, List, mount as mountView, NavigationSplitView,
+  Button, Color, ColorPicker, CommandMenu, ForEach, Form, HStack, Image, LabeledContent, List, mount as mountView, NavigationSplitView,
   Picker, ScrollView, Section, Slider, Spacer, state, Text, TextField, Toggle, View, VStack,
 } from '../ui'
 
-type Pane = 'general' | 'appearance' | 'dock' | 'datetime' | 'keyboard'
+type Pane = 'general' | 'appearance' | 'dock' | 'webapps' | 'datetime' | 'keyboard'
 const panes: { id: Pane; label: string; icon: string }[] = [
   { id: 'general', label: 'General', icon: 'gear' },
   { id: 'appearance', label: 'Appearance', icon: 'square.on.square' },
   { id: 'dock', label: 'Desktop & Dock', icon: 'terminal' },
+  { id: 'webapps', label: 'Web Apps', icon: 'square.and.arrow.up' },
   { id: 'datetime', label: 'Date & Time', icon: 'doc.text' },
   { id: 'keyboard', label: 'Keyboard', icon: 'ellipsis.circle' },
 ]
@@ -48,6 +50,10 @@ export function mount(host: HTMLElement, _context: AppContext): AppInstance {
   const desktop = state<DesktopSettings>(loadDesktopSettings())
   const calendar = state<CalendarSettings>(loadCalendarSettings())
   const now = state(new Date())
+  const websites = state(loadWebApps())
+  const websiteName = state('')
+  const websiteUrl = state('')
+  const websiteError = state('')
 
   const setDesktop = (change: Partial<DesktopSettings>) => {
     desktop.value = { ...loadDesktopSettings(), ...change }
@@ -130,6 +136,64 @@ export function mount(host: HTMLElement, _context: AppContext): AppInstance {
     ),
   )
 
+  const addWebsite = () => {
+    const app = parseWebApp(websiteName.value, websiteUrl.value)
+    if (!app) {
+      websiteError.value = 'Enter a name and a full HTTP or HTTPS address without login credentials.'
+      return
+    }
+    const saved = loadWebApps()
+    if (saved.some(item => item.url === app.url)) {
+      websiteError.value = 'That address is already in Web Apps.'
+      return
+    }
+    if (!saveWebApps([...saved, app])) {
+      websiteError.value = 'This browser could not save the shortcut.'
+      return
+    }
+    websiteName.value = ''
+    websiteUrl.value = ''
+    websiteError.value = ''
+  }
+
+  const webapps = () => VStack({ alignment: 'leading', spacing: 16 },
+    heading('Web Apps'),
+    Form(
+      Section('Add a website',
+        Text('Shortcuts appear in the launcher and dock and open in a new browser tab.')
+          .font('caption').foregroundStyle(Color.secondary),
+        TextField('App name', websiteName.binding).attribute('maxlength', '60'),
+        TextField('Website URL', websiteUrl.binding).attribute('inputmode', 'url').attribute('spellcheck', 'false')
+          .onKeyPress(({ key, event }) => {
+            if (key !== 'Enter' || event.isComposing) return 'ignored'
+            addWebsite()
+            return 'handled'
+          }),
+        HStack({ spacing: 8 },
+          Button('Add Web App', addWebsite).buttonStyle('borderedProminent'),
+          Text(() => websiteError.value).accessibilityAddTraits('updatesFrequently').font('caption'),
+        ),
+      ).className('settings-group'),
+      Section('Saved websites',
+        Text('No saved websites').foregroundStyle(Color.secondary).hidden(() => websites.value.length > 0),
+        ForEach(() => websites.value, app => HStack({ spacing: 8 },
+          VStack({ alignment: 'leading', spacing: 2 },
+            Text(app.label).lineLimit(1).fontWeight(600),
+            Text(app.url).lineLimit(1).font('caption').foregroundStyle(Color.secondary).help(app.url),
+          ).frame({ maxWidth: Infinity }),
+          Button('Remove', () => {
+            if (!saveWebApps(loadWebApps().filter(item => item.url !== app.url))) {
+              websiteError.value = 'This browser could not remove the shortcut.'
+              return
+            }
+            websiteError.value = ''
+            host.querySelector<HTMLInputElement>('input[aria-label="App name"]')?.focus()
+          }, { role: 'destructive' }).accessibilityLabel(`Remove ${app.label}`),
+        )),
+      ).className('settings-group'),
+    ),
+  )
+
   const datetime = () => VStack({ alignment: 'leading', spacing: 16 },
     heading('Date & Time'),
     Form(
@@ -168,7 +232,7 @@ export function mount(host: HTMLElement, _context: AppContext): AppInstance {
     ),
   )
 
-  const pages: Record<Pane, () => View> = { general, appearance, dock, datetime, keyboard }
+  const pages: Record<Pane, () => View> = { general, appearance, dock, webapps, datetime, keyboard }
   const sidebar = List(() => panes, item =>
     Button(HStack({ spacing: 8 }, Image({ systemName: item.icon }).className('settings-pane-icon'), Text(item.label)),
       () => { pane.value = item.id })
@@ -188,6 +252,8 @@ export function mount(host: HTMLElement, _context: AppContext): AppInstance {
   const refresh = () => { desktop.value = loadDesktopSettings(); calendar.value = loadCalendarSettings() }
   window.addEventListener('osota-desktop-settings', refresh)
   window.addEventListener('osota-calendar-settings', refresh)
+  const refreshWebApps = () => { websites.value = loadWebApps() }
+  window.addEventListener(webAppsEvent, refreshWebApps)
   const tick = window.setInterval(() => { now.value = new Date() }, 30_000)
 
   const commands = [
@@ -205,6 +271,7 @@ export function mount(host: HTMLElement, _context: AppContext): AppInstance {
     dispose() {
       window.removeEventListener('osota-desktop-settings', refresh)
       window.removeEventListener('osota-calendar-settings', refresh)
+      window.removeEventListener(webAppsEvent, refreshWebApps)
       window.clearInterval(tick)
       dispose()
     },

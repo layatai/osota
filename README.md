@@ -30,6 +30,10 @@ Right-click a file or folder in Files for **Rename**, **Copy**, or **Cut**. Navi
 
 Drag a file or folder onto another folder to move it there. Drop onto **Home** or **Workspace** to move it to that location’s top level, or onto the **Parent folder** button to move it one level up.
 
+### Add websites to the desktop
+
+Open **Settings → Web Apps**, enter a name and a full website URL, then select **Add Web App**. The shortcut appears in the dock and in **Search Apps** (⌘K). It opens in a new browser tab. Shortcuts are saved in this browser profile and can be removed from the same Settings pane.
+
 ## Build
 
 Use Go 1.27.4 and Bun 1.3.14. Run these commands from the checkout root.

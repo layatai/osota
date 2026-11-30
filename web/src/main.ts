@@ -4,7 +4,7 @@ import "./apps.css";
 import "./ui/ui.css";
 import { appIcon } from "./icons";
 import { formatPattern, loadSettings } from "./calendar/format";
-import { applyDesktopSettings } from "./desktop-settings";
+import { applyDesktopSettings, loadWebApps, webAppsEvent, webAppsKey } from "./desktop-settings";
 
 applyDesktopSettings();
 import { terminalFont, type AppContext, type AppInstance, type AppName, type Command, type CommandMenu, type Shortcut } from "./shared";
@@ -562,33 +562,67 @@ document.addEventListener("keydown", (event) => {
 const launcher = document.querySelector<HTMLDialogElement>("#launcher")!;
 const launcherInput = document.querySelector<HTMLInputElement>("#launcher-input")!;
 const launcherResults = document.querySelector<HTMLUListElement>("#launcher-results")!;
-let matches: AppName[] = [];
+type LauncherApp = { label: string; icon: () => HTMLElement; open: () => void; isOpen?: () => boolean };
+const builtInApps: LauncherApp[] = names.map((name) => ({
+  label: apps[name].label,
+  icon: () => appIcon(name),
+  open: () => { void openApp(name); },
+  isOpen: () => windows.has(name),
+}));
+const webAppDock = document.createElement("div");
+webAppDock.className = "dock-web-apps";
+dock.append(webAppDock);
+let webApps: LauncherApp[] = [];
+let matches: LauncherApp[] = [];
 let selected = 0;
+
+function renderWebApps() {
+  webApps = loadWebApps().map(({ label, url }) => ({
+    label,
+    icon: () => appIcon("web", label),
+    open: () => { window.open(url, "_blank", "noopener,noreferrer"); },
+  }));
+  webAppDock.replaceChildren(...webApps.map((app) => {
+    const shortcut = button(app.label, () => { closeMenus(); app.open(); });
+    shortcut.className = "dock-item";
+    shortcut.title = app.label;
+    shortcut.append(app.icon());
+    return shortcut;
+  }));
+  if (launcher.open) renderLauncher();
+}
+
+renderWebApps();
+window.addEventListener(webAppsEvent, renderWebApps);
+window.addEventListener("storage", (event) => {
+  if (event.key === webAppsKey || event.key === null) window.dispatchEvent(new Event(webAppsEvent));
+});
 
 function renderLauncher() {
   const query = launcherInput.value.trim().toLowerCase();
-  const score = (name: AppName) => {
-    const label = apps[name].label.toLowerCase();
+  const score = (app: LauncherApp) => {
+    const label = app.label.toLowerCase();
     if (label.startsWith(query)) return 0;
     if (label.split(" ").some((word) => word.startsWith(query))) return 1;
     return label.includes(query) ? 2 : -1;
   };
-  matches = names.filter((name) => score(name) >= 0).sort((a, b) => score(a) - score(b));
+  matches = [...builtInApps, ...webApps].filter((app) => score(app) >= 0).sort((a, b) => score(a) - score(b));
   selected = Math.min(selected, Math.max(0, matches.length - 1));
-  launcherResults.replaceChildren(...matches.map((name, i) => {
+  launcherResults.replaceChildren(...matches.map((app, i) => {
     const option = document.createElement("li");
-    option.id = `launcher-${name}`;
+    option.id = `launcher-option-${i}`;
     option.className = "launcher-option";
     option.setAttribute("role", "option");
     option.setAttribute("aria-selected", String(i === selected));
     const label = document.createElement("span");
-    label.textContent = apps[name].label;
+    label.className = "launcher-label";
+    label.textContent = app.label;
     const hint = document.createElement("span");
     hint.className = "launcher-hint";
-    hint.textContent = windows.has(name) ? "Open" : "";
-    option.append(appIcon(name), label, hint);
+    hint.textContent = app.isOpen?.() ? "Open" : "";
+    option.append(app.icon(), label, hint);
     option.addEventListener("pointermove", () => { if (selected !== i) { selected = i; renderLauncher(); } });
-    option.addEventListener("click", () => launch(name));
+    option.addEventListener("click", () => launch(app));
     return option;
   }));
   if (!matches.length) {
@@ -597,7 +631,7 @@ function renderLauncher() {
     empty.textContent = "No matching apps";
     launcherResults.append(empty);
   }
-  if (matches.length) launcherInput.setAttribute("aria-activedescendant", `launcher-${matches[selected]}`);
+  if (matches.length) launcherInput.setAttribute("aria-activedescendant", `launcher-option-${selected}`);
   else launcherInput.removeAttribute("aria-activedescendant");
 }
 
@@ -611,9 +645,9 @@ function openLauncher() {
   launcherInput.focus();
 }
 
-function launch(name: AppName) {
+function launch(app: LauncherApp) {
   launcher.close();
-  void openApp(name);
+  app.open();
 }
 
 document.querySelector("#launcher-button")!.addEventListener("click", openLauncher);
@@ -633,10 +667,10 @@ launcherInput.addEventListener("keydown", (event) => {
     if (!matches.length) return;
     selected = (selected + (event.key === "ArrowDown" ? 1 : -1) + matches.length) % matches.length;
     renderLauncher();
-    document.getElementById(`launcher-${matches[selected]}`)?.scrollIntoView({ block: "nearest" });
+    document.getElementById(`launcher-option-${selected}`)?.scrollIntoView({ block: "nearest" });
   } else if (event.key === "Enter" && matches.length) {
     event.preventDefault();
-    launch(matches[selected]);
+    launch(matches[selected]!);
   } else if (event.key === "Escape") {
     // A search input would otherwise spend the first Escape clearing itself.
     event.preventDefault();

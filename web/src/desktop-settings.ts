@@ -37,3 +37,38 @@ export function applyDesktopSettings(settings = loadDesktopSettings()) {
   document.body.style.setProperty("--desktop-wallpaper", wallpapers[settings.wallpaper].css);
   document.documentElement.toggleAttribute("data-reduce-transparency", settings.reduceTransparency);
 }
+
+export type WebApp = { label: string; url: string };
+export const webAppsKey = "osota.web-apps";
+export const webAppsEvent = "osota-web-apps";
+
+export function parseWebApp(label: unknown, address: unknown): WebApp | undefined {
+  if (typeof label !== "string" || typeof address !== "string") return;
+  const name = label.trim();
+  const value = address.trim();
+  if (!name || name.length > 60 || !/^https?:\/\//i.test(value)) return;
+  const url = URL.parse(value);
+  if (!url || url.username || url.password) return;
+  return { label: name, url: url.href };
+}
+
+export function loadWebApps(): WebApp[] {
+  try {
+    const saved: unknown = JSON.parse(localStorage.getItem(webAppsKey) ?? "[]");
+    if (!Array.isArray(saved)) return [];
+    const apps = new Map<string, WebApp>();
+    for (const entry of saved) {
+      const app = parseWebApp(entry?.label, entry?.url);
+      if (app && !apps.has(app.url)) apps.set(app.url, app);
+    }
+    return [...apps.values()];
+  } catch {
+    return [];
+  }
+}
+
+export function saveWebApps(apps: WebApp[]): boolean {
+  try { localStorage.setItem(webAppsKey, JSON.stringify(apps)); } catch { return false; }
+  window.dispatchEvent(new Event(webAppsEvent));
+  return true;
+}
