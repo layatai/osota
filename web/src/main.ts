@@ -580,7 +580,7 @@ let selected = 0;
 function renderWebApps() {
   webApps = loadWebApps().map(({ label, url }) => ({
     label,
-    icon: () => appIcon("web", label),
+    icon: () => appIcon("web", label, url),
     open: () => { window.open(url, "_blank", "noopener,noreferrer"); },
   }));
   webAppDock.replaceChildren(...webApps.map((app) => {

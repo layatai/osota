@@ -231,7 +231,7 @@ func ownerCheck(ctx context.Context, cfg config, bind netip.Addr) (func(*http.Re
 func protect(host, origin string, dev bool, authorise func(*http.Request, string) bool, altSvc string, next http.Handler) http.Handler {
 	originURL, _ := url.Parse(origin)
 	frameSource := "https://" + net.JoinHostPort(originURL.Hostname(), "*")
-	policy := "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' " + origin + "; frame-src " + frameSource + "; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+	policy := "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https: http:; font-src 'self'; connect-src 'self' " + origin + "; frame-src " + frameSource + "; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		isQUIC := r.ProtoMajor == 3 || r.Proto == "webtransport" || r.Proto == "webtransport-h3"
 		protocol := "tcp"
