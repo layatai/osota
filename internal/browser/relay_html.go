@@ -3,6 +3,7 @@ package browser
 import (
 	"bytes"
 	_ "embed"
+	"encoding/json"
 	"io"
 	"mime"
 	"net/http"
@@ -29,7 +30,7 @@ func isDocumentRequest(r *http.Request) bool {
 	return strings.Contains(strings.ToLower(r.Header.Get("Accept")), "text/html")
 }
 
-func interceptHTMLResponse(response *http.Response, relayOrigin string, parent, upstream *url.URL, overrideFrame bool) error {
+func interceptHTMLResponse(response *http.Response, relayOrigin string, parent, upstream *url.URL, overrideFrame bool, dependencies map[string]string) error {
 	request := response.Request
 	if request == nil || request.Method == http.MethodHead ||
 		!isDocumentRequest(request) || response.StatusCode < 200 || response.StatusCode == http.StatusNoContent ||
@@ -66,7 +67,10 @@ func interceptHTMLResponse(response *http.Response, relayOrigin string, parent, 
 		return nil
 	}
 	_ = response.Body.Close()
-	setHTMLBody(response, interceptMarkup(raw, relayOrigin, upstream))
+	if len(dependencies) != 0 {
+		rewriteDependencyCSP(response.Header, dependencies)
+	}
+	setHTMLBody(response, interceptMarkup(raw, relayOrigin, upstream, dependencies))
 	return nil
 }
 
@@ -140,7 +144,7 @@ func couldFrame(source string, parent *url.URL) bool {
 
 var srcsetURLs = regexp.MustCompile(`(^|,\s*)((?:https?:)?//[^\s,]+)`)
 
-func interceptMarkup(source []byte, relayOrigin string, upstream *url.URL) []byte {
+func interceptMarkup(source []byte, relayOrigin string, upstream *url.URL, dependencies map[string]string) []byte {
 	z := html.NewTokenizer(bytes.NewReader(source))
 	z.SetMaxBuf(maxRelayHTML)
 	var body bytes.Buffer
@@ -174,14 +178,19 @@ func interceptMarkup(source []byte, relayOrigin string, upstream *url.URL) []byt
 					insertion = body.Len() + len(raw)
 				}
 				mapped := attr.Val
+				targets := dependencies
+				switch token.Data {
+				case "a", "form", "button", "iframe", "frame", "object", "embed", "base":
+					targets = nil
+				}
 				switch attr.Key {
 				case "src", "href", "action", "formaction", "poster":
-					mapped = relayAttribute(attr.Val, relayOrigin, upstream)
+					mapped = relayAttribute(attr.Val, relayOrigin, upstream, targets)
 				case "srcset":
 					if !strings.Contains(strings.ToLower(attr.Val), "data:") {
 						mapped = srcsetURLs.ReplaceAllStringFunc(attr.Val, func(match string) string {
 							fields := srcsetURLs.FindStringSubmatch(match)
-							return fields[1] + relayAttribute(fields[2], relayOrigin, upstream)
+							return fields[1] + relayAttribute(fields[2], relayOrigin, upstream, targets)
 						})
 					}
 				}
@@ -199,8 +208,9 @@ func interceptMarkup(source []byte, relayOrigin string, upstream *url.URL) []byt
 		}
 		body.WriteString(raw)
 	}
+	targets, _ := json.Marshal(dependencies)
 	script := `<script src="` + html.EscapeString(relayOrigin+interceptorPath) + `" data-upstream="` +
-		html.EscapeString(upstream.String()) + `"></script>`
+		html.EscapeString(upstream.String()) + `" data-dependencies="` + html.EscapeString(string(targets)) + `"></script>`
 	var output bytes.Buffer
 	output.Grow(body.Len() + len(script))
 	output.Write(body.Bytes()[:insertion])
@@ -209,17 +219,20 @@ func interceptMarkup(source []byte, relayOrigin string, upstream *url.URL) []byt
 	return output.Bytes()
 }
 
-func relayAttribute(value, relayOrigin string, upstream *url.URL) string {
+func relayAttribute(value, relayOrigin string, upstream *url.URL, dependencies map[string]string) string {
 	ref, err := url.Parse(strings.TrimSpace(value))
 	if err != nil || ref.Host == "" || ref.User != nil {
 		return value
 	}
 	target := upstream.ResolveReference(ref)
-	if target.Scheme != upstream.Scheme || !strings.EqualFold(target.Hostname(), upstream.Hostname()) ||
-		originPort(target) != originPort(upstream) {
-		return value
+	key := frameOriginKey(target)
+	if key == frameOriginKey(upstream) {
+		return relayOrigin + requestPath(target)
 	}
-	return relayOrigin + requestPath(target)
+	if mapped := dependencies[key]; mapped != "" {
+		return mapped + requestPath(target)
+	}
+	return value
 }
 
 func originPort(value *url.URL) string {

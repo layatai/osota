@@ -17,15 +17,9 @@ func (m *Relays) SetHTMLFrameOverrides(value string) error {
 		if entry == "" {
 			continue
 		}
-		origin, err := url.Parse(entry)
-		if err != nil || (origin.Scheme != "https" && origin.Scheme != "http") ||
-			origin.Hostname() == "" || strings.Contains(origin.Hostname(), "*") || origin.User != nil ||
-			(origin.Path != "" && origin.Path != "/") || origin.ForceQuery || origin.RawQuery != "" || origin.Fragment != "" {
-			return fmt.Errorf("invalid HTML frame override origin %q", entry)
-		}
-		port, err := strconv.ParseUint(originPort(origin), 10, 16)
-		if err != nil || port == 0 {
-			return fmt.Errorf("invalid HTML frame override port in %q", entry)
+		origin, err := exactOrigin(entry)
+		if err != nil {
+			return fmt.Errorf("HTML frame override: %w", err)
 		}
 		allowed[frameOriginKey(origin)] = true
 	}
@@ -33,6 +27,20 @@ func (m *Relays) SetHTMLFrameOverrides(value string) error {
 	m.frameOverrides = allowed
 	m.mu.Unlock()
 	return nil
+}
+
+func exactOrigin(value string) (*url.URL, error) {
+	origin, err := url.Parse(strings.TrimSpace(value))
+	if err != nil || (origin.Scheme != "https" && origin.Scheme != "http") ||
+		origin.Hostname() == "" || strings.Contains(origin.Hostname(), "*") || origin.User != nil ||
+		(origin.Path != "" && origin.Path != "/") || origin.ForceQuery || origin.RawQuery != "" || origin.Fragment != "" {
+		return nil, fmt.Errorf("expected an exact HTTP or HTTPS origin")
+	}
+	port, err := strconv.ParseUint(originPort(origin), 10, 16)
+	if err != nil || port == 0 {
+		return nil, fmt.Errorf("invalid origin port")
+	}
+	return &url.URL{Scheme: origin.Scheme, Host: origin.Host}, nil
 }
 
 func frameOriginKey(origin *url.URL) string {

@@ -159,6 +159,9 @@ func serve(ctx context.Context, args []string) error {
 	if err := relays.SetHTMLFrameOverrides(os.Getenv("OSOTA_HTML_FRAME_OVERRIDES")); err != nil {
 		return err
 	}
+	if err := relays.SetHTMLProxyDependencies(os.Getenv("OSOTA_HTML_PROXY_DEPENDENCIES")); err != nil {
+		return err
+	}
 	registerBrowser(mux, relays, wt)
 	if cfg.dev {
 		digest := sha256.Sum256(certificate.Certificate[0])

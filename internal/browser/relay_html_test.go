@@ -18,7 +18,7 @@ func TestInterceptMarkupPreservesUpstreamResourcesAndPolicyOrder(t *testing.T) {
 <body><img srcset="//dev.test:3000/a.png 1x, https://cdn.example/a.png 2x">
 <form action="http://dev.test:3000/save?x=1&amp;y=2"><img src="https://cdn.example/a.png"></form>
 <a href="http://dev.test:3001/other">Another service</a><a href="/relative">Relative</a></body></html>`
-	got := string(interceptMarkup([]byte(source), relay, upstream))
+	got := string(interceptMarkup([]byte(source), relay, upstream, nil))
 	for _, expected := range []string{
 		relay + "/site.css", relay + "/site.js", relay + "/a.png 1x",
 		relay + "/save?x=1&amp;y=2", "https://cdn.example/a.png", "http://dev.test:3001/other", `href="/relative"`,

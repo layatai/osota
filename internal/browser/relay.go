@@ -32,13 +32,16 @@ type Route struct {
 }
 
 type relay struct {
-	server    *http.Server
-	transport *http.Transport
-	origin    string
-	port      uint16
-	lastUsed  time.Time
-	start     string
-	started   bool
+	server       *http.Server
+	transport    *http.Transport
+	origin       string
+	upstream     string
+	port         uint16
+	lastUsed     time.Time
+	start        string
+	started      bool
+	parent       *relay
+	dependencies map[string]string
 }
 
 type Relays struct {
@@ -50,6 +53,7 @@ type Relays struct {
 	mu             sync.Mutex
 	routes         map[string]*relay
 	frameOverrides map[string]bool
+	dependencies   map[string][]*url.URL
 	closed         bool
 }
 
@@ -76,7 +80,7 @@ func (m *Relays) open(value string, intercept bool) (Route, error) {
 		return Route{}, err
 	}
 	target, _ := url.Parse(normalized)
-	key := target.Scheme + "://" + target.Host
+	key := frameOriginKey(target)
 	if intercept {
 		key += "\x00html"
 	}
@@ -87,18 +91,21 @@ func (m *Relays) open(value string, intercept bool) (Route, error) {
 	}
 	now := time.Now()
 	for key, route := range m.routes {
-		if now.Sub(route.lastUsed) > 15*time.Minute {
-			_ = route.server.Close()
-			route.transport.CloseIdleConnections()
+		if now.Sub(route.root().lastUsed) > 15*time.Minute {
+			route.close()
 			delete(m.routes, key)
 		}
 	}
 	route := m.routes[key]
 	if route == nil {
-		if len(m.routes) >= maxRoutes {
+		needed := 1
+		if intercept {
+			needed += len(m.dependencies[frameOriginKey(target)])
+		}
+		if len(m.routes)+needed > maxRoutes {
 			return Route{}, errors.New("Too many Browser sites are open. Try again after an idle site expires.")
 		}
-		route, err = m.listen(target, intercept)
+		route, err = m.listen(target, intercept, nil)
 		if err != nil {
 			return Route{}, fmt.Errorf("%w: %v", ErrRelayUnavailable, err)
 		}
@@ -120,13 +127,24 @@ func (m *Relays) Close() {
 	defer m.mu.Unlock()
 	m.closed = true
 	for _, route := range m.routes {
-		_ = route.server.Close()
-		route.transport.CloseIdleConnections()
+		route.close()
 	}
 	clear(m.routes)
 }
 
-func (m *Relays) listen(target *url.URL, intercept bool) (*relay, error) {
+func (r *relay) close() {
+	_ = r.server.Close()
+	r.transport.CloseIdleConnections()
+}
+
+func (r *relay) root() *relay {
+	if r.parent != nil {
+		return r.parent
+	}
+	return r
+}
+
+func (m *Relays) listen(target *url.URL, intercept bool, parent *relay) (*relay, error) {
 	var nonce [16]byte
 	if _, err := rand.Read(nonce[:]); err != nil {
 		return nil, err
@@ -137,7 +155,27 @@ func (m *Relays) listen(target *url.URL, intercept bool) (*relay, error) {
 	}
 	port := uint16(listener.Addr().(*net.TCPAddr).Port)
 	host := net.JoinHostPort(m.origin.Hostname(), strconv.Itoa(int(port)))
-	route := &relay{origin: "https://" + host, port: port, start: hex.EncodeToString(nonce[:])}
+	route := &relay{origin: "https://" + host, upstream: upstreamOrigin(target), port: port, start: hex.EncodeToString(nonce[:]), parent: parent}
+	if intercept {
+		route.dependencies = make(map[string]string)
+		var added []string
+		for _, target := range m.dependencies[frameOriginKey(target)] {
+			child, err := m.listen(target, false, route)
+			if err != nil {
+				_ = listener.Close()
+				for _, key := range added {
+					m.routes[key].close()
+					delete(m.routes, key)
+				}
+				return nil, err
+			}
+			targetKey := frameOriginKey(target)
+			key := route.origin + "\x00" + targetKey
+			m.routes[key] = child
+			added = append(added, key)
+			route.dependencies[targetKey] = child.origin
+		}
+	}
 	proxy := m.proxy(route, &url.URL{Scheme: target.Scheme, Host: target.Host}, intercept)
 	route.server = &http.Server{
 		TLSConfig: m.tls.Clone(), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: time.Minute, MaxHeaderBytes: 32 * 1024,
@@ -147,7 +185,12 @@ func (m *Relays) listen(target *url.URL, intercept bool) (*relay, error) {
 				return
 			}
 			origin := r.Header.Get("Origin")
-			if (origin != "" && origin != route.origin) ||
+			if route.parent != nil {
+				if !dependencyOriginAllowed(r, route.parent.origin) {
+					http.Error(w, "This proxy origin only serves app dependencies", http.StatusForbidden)
+					return
+				}
+			} else if (origin != "" && origin != route.origin) ||
 				(r.Method != http.MethodGet && r.Method != http.MethodHead && origin != route.origin) {
 				http.Error(w, "Same-origin request required", http.StatusForbidden)
 				return
@@ -155,9 +198,13 @@ func (m *Relays) listen(target *url.URL, intercept bool) (*relay, error) {
 			w.Header().Set("Cache-Control", "no-store")
 			w.Header().Set("Referrer-Policy", "no-referrer")
 			w.Header().Set("Content-Security-Policy", "worker-src 'none'; frame-ancestors 'self' "+m.origin.String())
+			if route.parent != nil {
+				w.Header().Set("Content-Security-Policy", "frame-ancestors 'none'; sandbox")
+			}
 			m.mu.Lock()
-			route.lastUsed = time.Now()
-			if r.URL.Path == startPath && r.URL.Query().Get("key") == route.start {
+			root := route.root()
+			root.lastUsed = time.Now()
+			if route.parent == nil && r.URL.Path == startPath && r.URL.Query().Get("key") == route.start {
 				path := r.URL.Query().Get("path")
 				if !safePath(path) {
 					m.mu.Unlock()
@@ -172,7 +219,7 @@ func (m *Relays) listen(target *url.URL, intercept bool) (*relay, error) {
 				http.Redirect(w, r, path, http.StatusSeeOther)
 				return
 			}
-			started := route.started
+			started := root.started
 			m.mu.Unlock()
 			if !started {
 				http.Error(w, "Open this site from Osota first", http.StatusForbidden)
@@ -208,8 +255,13 @@ func (m *Relays) proxy(route *relay, target *url.URL, intercept bool) *httputil.
 			if intercept && isDocumentRequest(r.In) {
 				r.Out.Header.Del("Accept-Encoding")
 			}
-			if r.Out.Header.Get("Origin") == route.origin {
-				r.Out.Header.Set("Origin", target.Scheme+"://"+target.Host)
+			if route.parent != nil {
+				if r.Out.Header.Get("Origin") == route.parent.origin {
+					r.Out.Header.Set("Origin", route.parent.upstream)
+				}
+				r.Out.Header.Set("Sec-Fetch-Site", "cross-site")
+			} else if r.Out.Header.Get("Origin") == route.origin {
+				r.Out.Header.Set("Origin", route.upstream)
 			}
 			for _, cookie := range jar.Cookies(r.Out.URL) {
 				r.Out.AddCookie(cookie)
@@ -221,13 +273,18 @@ func (m *Relays) proxy(route *relay, target *url.URL, intercept bool) *httputil.
 			r.Header.Del("Cache-Control")
 			r.Header.Del("Referrer-Policy")
 			r.Header.Del("Clear-Site-Data")
+			if route.parent != nil && r.Request.Header.Get("Origin") == route.parent.upstream {
+				if allow := r.Header.Values("Access-Control-Allow-Origin"); len(allow) == 1 && allow[0] == route.parent.upstream {
+					r.Header.Set("Access-Control-Allow-Origin", route.parent.origin)
+				}
+			}
 			if location, err := r.Location(); err == nil &&
 				location.Scheme == target.Scheme && strings.EqualFold(location.Hostname(), target.Hostname()) &&
 				originPort(location) == originPort(target) {
 				r.Header.Set("Location", route.origin+requestPath(location))
 			}
 			if intercept {
-				return interceptHTMLResponse(r, route.origin, m.origin, target, overrideFrame)
+				return interceptHTMLResponse(r, route.origin, m.origin, target, overrideFrame, route.dependencies)
 			}
 			return nil
 		},
