@@ -1,7 +1,7 @@
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
-import { element, request, type AppInstance } from "../shared";
+import { element, request, terminalFont, type AppInstance } from "../shared";
 import "./terminal.css";
 
 export function mount(host: HTMLElement): AppInstance {
@@ -21,9 +21,9 @@ export function mount(host: HTMLElement): AppInstance {
     allowProposedApi: false,
     cursorBlink: true,
     disableStdin: true,
-    fontFamily: 'Menlo, "DejaVu Sans Mono", monospace',
-    fontSize: 12,
-    lineHeight: 1.24,
+    fontFamily: terminalFont.family,
+    fontSize: terminalFont.size,
+    lineHeight: terminalFont.lineHeight,
     scrollback: 3500,
     theme: {
       background: "#111719",

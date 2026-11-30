@@ -1,9 +1,9 @@
 .terminal-app { display: flex; flex-direction: column; box-sizing: border-box; height: 100%; min-height: 0; color: #dae6dd; background: #111719; }
-.terminal-screen { flex: 1 1 0; min-width: 0; min-height: 0; overflow: hidden; margin: 13px 12px 6px 14px; }
+.terminal-screen { flex: 1 1 0; min-width: 0; min-height: 0; overflow: hidden; margin: var(--space-1) var(--space-2); }
 .terminal-screen .xterm { height: 100%; }
 .terminal-screen .xterm .xterm-viewport { background: #111719; }
-.terminal-footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex: 0 0 32px; padding: 0 13px; border-top: 1px solid #29322f; color: #a8b9ad; font-size: 11px; }
-.terminal-status::before { content: ""; display: inline-block; margin-inline-end: 7px; width: 6px; height: 6px; border-radius: 50%; background: #d29b5e; vertical-align: 1px; }
+.terminal-footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex: 0 0 24px; padding: 0 8px; border-top: 1px solid #29322f; color: #a8b9ad; font-size: 11px; }
+.terminal-status::before { content: ""; display: inline-block; margin-inline-end: 8px; width: 6px; height: 6px; border-radius: 50%; background: #d29b5e; vertical-align: 1px; }
 .terminal-status[data-state="connected"]::before { background: #a6d5ad; }
-.terminal-retry { border: 1px solid #354940; border-radius: 5px; background: #202d27; color: #dae6dd; padding: 2px 8px; font: inherit; cursor: pointer; }
+.terminal-retry { border: 1px solid #354940; border-radius: 5px; background: #202d27; color: #dae6dd; padding: 4px 8px; font: inherit; cursor: pointer; }
 .terminal-retry:disabled { opacity: .5; cursor: default; }

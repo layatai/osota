@@ -7,9 +7,29 @@
   --muted: #657062;
   --line: #e3e2d7;
   --accent: #375d4d;
-  --menubar-height: 41px;
-  --dock-space: 110px;
-  font: 14px var(--font-ui);
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --text-xs: 11px;
+  --text-sm: 12px;
+  --text-md: 13px;
+  --text-lg: 15px;
+  --text-xl: 20px;
+  --text-mono: 13px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --radius-xl: 16px;
+  --menubar-height: 24px;
+  --window-header: 28px;
+  --control-size: 20px;
+  --row-height: 22px;
+  --desk-gap: 8px;
+  --dock-space: 78px;
+  font: var(--text-md) var(--font-ui);
   color: var(--ink);
 }
 
@@ -42,7 +62,7 @@ button:focus-visible, summary:focus-visible {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 clamp(13px, 2vw, 32px);
+  padding: 0 var(--space-3);
   color: #f5f4e9;
   background: #1d262bba;
   border-bottom: 1px solid #e1ede927;
@@ -54,8 +74,8 @@ button:focus-visible, summary:focus-visible {
   display: flex;
   align-items: center;
 }
-.menubar-main { gap: 25px; }
-.brand { gap: 9px; font-weight: 700; letter-spacing: .01em; }
+.menubar-main { gap: var(--space-4); }
+.brand { gap: 8px; font-weight: 700; letter-spacing: .01em; }
 .brand-mark {
   width: 14px;
   height: 14px;
@@ -78,8 +98,8 @@ button:focus-visible, summary:focus-visible {
 .desktop-menu summary {
   display: block;
   list-style: none;
-  padding: 6px 10px;
-  border-radius: 5px;
+  padding: 2px 8px;
+  border-radius: 4px;
   cursor: pointer;
   user-select: none;
 }
@@ -91,7 +111,7 @@ button:focus-visible, summary:focus-visible {
   top: calc(100% + 6px);
   left: 0;
   min-width: 166px;
-  padding: 5px;
+  padding: 4px;
   border: 1px solid #e0e0d0;
   border-radius: 10px;
   color: var(--ink);
@@ -102,7 +122,7 @@ button:focus-visible, summary:focus-visible {
 .menu-panel button, .menu-empty {
   display: block;
   width: 100%;
-  padding: 7px 9px;
+  padding: 8px 8px;
   border: 0;
   text-align: left;
   white-space: nowrap;
@@ -116,7 +136,7 @@ button:focus-visible, summary:focus-visible {
 .menu-empty { color: var(--muted); }
 
 .desktop-clock {
-  font-size: 12px;
+  font-size: var(--text-sm);
   font-weight: 600;
   white-space: pre;
   font-variant-numeric: tabular-nums;
@@ -135,12 +155,12 @@ button:focus-visible, summary:focus-visible {
 
 .workspace-shortcut {
   position: absolute;
-  top: 27px;
-  right: clamp(18px, 3vw, 48px);
+  top: var(--space-4);
+  right: var(--space-4);
   display: grid;
   justify-items: center;
-  gap: 9px;
-  padding: 10px 9px 8px;
+  gap: 8px;
+  padding: 8px 8px 8px;
   border: 1px solid transparent;
   border-radius: 9px;
   color: #fffcf0;
@@ -195,7 +215,7 @@ button:focus-visible, summary:focus-visible {
   min-height: 0;
   pointer-events: auto;
   border: 1px solid #fbffed9c;
-  border-radius: 15px;
+  border-radius: var(--radius-lg);
   background: var(--paper);
   box-shadow: 0 20px 45px #0917114c, 0 2px 8px #101a1659;
 }
@@ -208,15 +228,15 @@ button:focus-visible, summary:focus-visible {
   border-color: #dcebd752;
   background: #131c1b;
 }
-.desktop-window[data-maximized] { border-radius: 10px; }
+.desktop-window[data-maximized] { border-radius: var(--radius-md); }
 
 .window-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  flex: 0 0 43px;
+  flex: 0 0 var(--window-header);
   min-width: 0;
-  padding: 0 10px 0 12px;
+  padding: 0 4px 0 8px;
   border-bottom: 1px solid var(--window-head-line);
   background: var(--window-head);
   color: var(--window-head-ink);
@@ -228,21 +248,21 @@ button:focus-visible, summary:focus-visible {
 .window-title {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 8px;
   min-width: 0;
   padding: 0 4px 0 0;
-  font-size: 13px;
-  font-weight: 750;
+  font-size: var(--text-md);
+  font-weight: 600;
   background: none;
   border: 0;
   border-radius: 4px;
   cursor: inherit;
 }
 .window-title > :last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.window-controls { display: flex; flex: 0 0 auto; gap: 3px; }
+.window-controls { display: flex; flex: 0 0 auto; gap: 4px; }
 .window-control {
-  width: 25px;
-  height: 25px;
+  width: var(--control-size);
+  height: var(--control-size);
   position: relative;
   padding: 0;
   border: 0;
@@ -340,14 +360,14 @@ button:focus-visible, summary:focus-visible {
   position: absolute;
   z-index: 7;
   left: 50%;
-  bottom: clamp(9px, 2.35vh, 23px);
+  bottom: var(--space-2);
   transform: translateX(-50%);
   display: flex;
-  gap: 6px;
-  padding: 8px 11px 6px;
+  gap: var(--space-1);
+  padding: var(--space-1);
   max-width: calc(100vw - 16px);
   border: 1px solid #f4f5df46;
-  border-radius: 19px;
+  border-radius: var(--radius-xl);
   color: #fffef0;
   background: #28382fd6;
   box-shadow: 0 10px 28px #0d1d19a3, inset 0 1px 0 #f9f8dc1e;
@@ -356,23 +376,37 @@ button:focus-visible, summary:focus-visible {
 }
 .dock-item {
   position: relative;
-  width: clamp(49px, 7vw, 73px);
+  width: 56px;
   display: grid;
   justify-items: center;
   align-content: start;
   gap: 4px;
-  padding: 3px 2px 8px;
+  padding: 4px 4px 8px;
   background: transparent;
   border: 0;
   border-radius: 9px;
   cursor: pointer;
 }
 .dock-item:hover { background: #f7faec15; }
+.dock-item:is(:hover, :focus-visible) .dock-label { opacity: 1; translate: -50% 0; }
 .dock-item:focus-visible { outline-color: #d9e8b3; outline-offset: 1px; }
+/* macOS-style: no labels under icons; the name appears as a tooltip on hover or focus. */
 .dock-label {
-  font-size: 10px;
+  position: absolute;
+  bottom: calc(100% + var(--space-2));
+  left: 50%;
+  translate: -50% 4px;
+  padding: 2px 8px;
+  border-radius: var(--radius-sm);
+  color: #f6f6ec;
+  background: #1d262be6;
+  box-shadow: 0 4px 12px #0d1d1966;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .12s, translate .12s;
+  font-size: var(--text-sm);
   font-weight: 650;
-  line-height: 13px;
+  line-height: 16px;
   letter-spacing: .008em;
   white-space: nowrap;
 }
@@ -407,7 +441,7 @@ button:focus-visible, summary:focus-visible {
   box-shadow: inset 0 1px 1px #ffffff54, 0 2px 5px #0e1c19a6;
 }
 .window-title .app-icon {
-  --size: 19px;
+  --size: 16px;
   border-color: #68776344;
   box-shadow: inset 0 1px 1px #ffffff42;
 }
@@ -482,15 +516,15 @@ button:focus-visible, summary:focus-visible {
 }
 
 @media (max-width: 600px) {
-  :root { --dock-space: 83px; }
-  .menubar-main { gap: 10px; }
-  .menubar { padding-inline: 10px; }
-  .desktop-clock { font-size: 10px; }
+  :root { --dock-space: 64px; }
+  .menubar-main { gap: 8px; }
+  .menubar { padding-inline: 8px; }
+  .desktop-clock { font-size: 11px; }
   .workspace-shortcut { right: 12px; top: 11px; }
-  .dock { gap: 2px; padding: 5px 6px 4px; border-radius: 15px; }
+  .dock { gap: 4px; padding: 4px 4px 4px; border-radius: 15px; }
   .dock-item { width: min(62px, calc((100vw - 42px) / 5)); }
   .dock-item .app-icon { --size: 34px; }
-  .dock-label { font-size: 9px; }
+  .dock-label { font-size: 11px; }
 }
 
 @media (max-width: 360px) {
@@ -502,7 +536,7 @@ button:focus-visible, summary:focus-visible {
   position: fixed;
   z-index: 1000;
   top: 0;
-  min-width: 168px;
+  min-width: 200px;
   max-width: calc(100vw - 8px);
   max-height: calc(100dvh - 8px);
   overflow: auto;
