@@ -38,21 +38,21 @@ Open **Settings → Web Apps**, enter a name and a full website URL, then select
 
 Open **Browser** from the dock or launcher. Enter a public URL, a server hostname, or an address such as `localhost:3000`, `127.0.0.1:3000`, or `[::1]:3000`. For a bare name with an explicit port other than `443`, Browser starts with HTTP. Include `https://` when that port uses TLS.
 
-Chrome renders the page while Osota relays its same-origin requests through the Linux server's resolver. Each relayed site uses a separate HTTPS origin on the server's address, so the owner must be able to reach the server's ephemeral TCP ports over Tailscale. Absolute links to other origins can leave the relay. Use **Open in Chrome** for sites that don’t work in HTML mode. **Interactive** starts a sandboxed Chromium session on the server when Chromium is installed. The fallback uses a temporary profile, so it starts without your usual Chrome sign-ins.
+Chrome renders the page while Osota relays its same-origin requests through the Linux server's resolver. Each relayed site uses a separate HTTPS origin on the server's address, so the owner must be able to reach the server's ephemeral TCP ports over Tailscale. Absolute links to other origins can leave the relay. **HTML**, **Reader**, and **Video** use a sandboxed Chromium session on the server when Chromium is installed. It uses a temporary profile, so it starts without your usual Chrome sign-ins.
 
-The relay stores HTTP cookies on the server, keeps them separate by upstream site, and disables service workers. Use **Interactive** for apps that depend on JavaScript-managed browser cookies or service workers.
+The relay stores HTTP cookies on the server, keeps them separate by upstream site, and disables service workers. Use **HTML** or **Video** for apps that depend on JavaScript-managed browser cookies or service workers.
 
-**Reader** sends a sanitized HTML snapshot from Chromium for Chrome to display as selectable text. It preserves headings, lists, tables, and code. The snapshot blocks scripts, forms, and external resources. Choose **Refresh snapshot** to capture the current page again, or **Interactive** to resume the same Chromium tab.
+**Reader** sends a sanitized HTML snapshot from Chromium for Chrome to display as selectable text. It preserves headings, lists, tables, and code. The snapshot blocks scripts, forms, and external resources. Choose **Refresh snapshot** to capture the current page again, or **HTML** to resume the same Chromium tab.
 
-**Interactive** starts with a compressed DOM snapshot and streams subsequent page changes over QUIC. The site runs in server Chromium. Choose **Video** for canvas, WebGL, and other content the DOM view cannot reproduce. Switching modes keeps the same Chromium tab.
+**HTML** starts with a compressed DOM snapshot and streams subsequent page changes over QUIC. The site runs in server Chromium. Choose **Video** for canvas, WebGL, and other content the DOM view cannot reproduce. Switching modes keeps the same Chromium tab.
 
 Video uses VP8 on a separate QUIC stream from keyboard and pointer input. Install FFmpeg with the `libvpx` encoder on the Linux server for video. Chrome decodes VP8 with WebCodecs. Osota uses image streaming when either side lacks video support.
 
-Choose **HTML** to frame the original page on a separate relay origin. Osota rewrites absolute same-origin links and assets and intercepts same-origin Fetch, XHR, WebSocket, and EventSource requests. For iframe responses, the relay removes `X-Frame-Options` and sets `frame-ancestors` to the Osota desktop origin. Other upstream policies, such as script restrictions, still apply.
+Choose **Frame** to load the original page in an iframe on a separate relay origin. Osota rewrites absolute same-origin links and assets and intercepts same-origin Fetch, XHR, WebSocket, and EventSource requests. For iframe responses, the relay removes `X-Frame-Options` and sets `frame-ancestors` to the Osota desktop origin. Other upstream policies, such as script restrictions, still apply.
 
-In **HTML** mode, Chrome loads cross-origin resources such as images, stylesheets and APIs directly. The site's Content Security Policy and standard browser CORS rules apply. Same-origin requests use the Osota relay and the server's DNS.
+In **Frame** mode, Chrome loads cross-origin resources such as images, stylesheets and APIs directly. The site's Content Security Policy and standard browser CORS rules apply. Same-origin requests use the Osota relay and the server's DNS.
 
-HTML links to the current site use its relay, including links that ask for a new tab. HTTPS redirects between a domain and its `www` name follow automatically. Other cross-origin redirects offer a Continue button without a second confirmation. Ordinary cross-origin links still ask before opening through the server. Nested frames are limited to the current site's relay.
+In **Frame**, links to the current site use its relay, including links that ask for a new tab. HTTPS redirects between a domain and its `www` name follow automatically. Other cross-origin redirects offer a Continue button without a second confirmation. Ordinary cross-origin links still ask before opening through the server. Use **HTML** for sites that reject iframe requests. Nested frames are limited to the current site's relay.
 
 **Settings → Network** shows the server's hostname, addresses, nameservers, and DNS search domains. It also shows per-interface DNS where systemd-resolved reports it.
 

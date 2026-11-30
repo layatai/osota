@@ -57,7 +57,7 @@ export function mount(host: HTMLElement): AppInstance {
   const status = state("Enter a site or a server address such as localhost:3000.");
   const activeRoute = state<Route | undefined>(undefined);
   const rendering = state<RenderMode | undefined>(undefined);
-  const htmlIframe = state(false);
+  const framed = state(false);
   const history: string[] = [];
   const index = state(-1);
   const length = state(0);
@@ -162,12 +162,12 @@ export function mount(host: HTMLElement): AppInstance {
     openingFrame = true;
     status.value = "Opening through the server…";
     try {
-      const intercept = htmlIframe.value;
+      const intercept = framed.value;
       const route = await request<Route>("/api/browser/open", { ...json("POST", { address: value, intercept }), signal: current.signal });
       if (current.signal.aborted) return;
       activeRoute.value = route;
       address.value = route.address;
-      iframe.title = intercept ? "HTML website" : "Website";
+      iframe.title = intercept ? "Framed website" : "Website";
       iframe.hidden = false;
       iframe.src = route.url;
       if (historyMode === "push") remember(route.address);
@@ -193,7 +193,7 @@ export function mount(host: HTMLElement): AppInstance {
       const handoff = await request<FrameHandoff>("/api/browser/handoff", json("POST", {
         source, ticket, activated: navigator.userActivation.isActive,
       }));
-      if (disposed || navigation !== current || !htmlIframe.value || rendering.value) return;
+      if (disposed || navigation !== current || !framed.value || rendering.value) return;
       if (redirectHops >= 10) {
         status.value = "Too many redirects.";
       } else {
@@ -207,7 +207,7 @@ export function mount(host: HTMLElement): AppInstance {
 
   function receiveFrameNavigation(event: MessageEvent) {
     const route = activeRoute.value;
-    if (!htmlIframe.value || rendering.value || openingFrame || !route || iframe.hidden ||
+    if (!framed.value || rendering.value || openingFrame || !route || iframe.hidden ||
         event.source !== iframe.contentWindow || event.origin !== new URL(route.url).origin) return;
     if (event.data?.type === "osota-html-handoff" && typeof event.data.ticket === "string") {
       void followFrameHandoff(event.origin, event.data.ticket);
@@ -493,16 +493,16 @@ export function mount(host: HTMLElement): AppInstance {
     Button(Image({ systemName }), action).buttonStyle("plain").className("browser-tool")
       .accessibilityLabel(label).help(label);
   function selectFrameMode(intercept: boolean) {
-    if (!rendering.value && htmlIframe.value === intercept) return;
+    if (!rendering.value && framed.value === intercept) return;
     stopRenderer();
-    htmlIframe.value = intercept;
+    framed.value = intercept;
     void navigate(address.value, "traverse");
   }
 
-  const modeButton = (mode: RenderMode | "page" | "html", title: string, label: string, systemName: string, action: () => void) =>
+  const modeButton = (mode: RenderMode | "page" | "frame", title: string, label: string, systemName: string, action: () => void) =>
     Button(HStack({ spacing: 4 }, Image({ systemName }), Text(title).className("browser-mode-text")), action)
       .buttonStyle("plain").className("browser-mode").accessibilityLabel(label).help(label)
-      .accessibilityAddTraits("isSelected", () => (rendering.value ?? (htmlIframe.value ? "html" : "page")) === mode);
+      .accessibilityAddTraits("isSelected", () => (rendering.value ?? (framed.value ? "frame" : "page")) === mode);
 
   const controls = VStack({ alignment: "leading", spacing: 0 },
     HStack({ spacing: 10 },
@@ -529,9 +529,9 @@ export function mount(host: HTMLElement): AppInstance {
           modeButton("page", "Page", "Use Chrome", "rectangle", () => selectFrameMode(false)),
           modeButton("read", "Reader", "Read-only view", "doc.text", () => { void renderOnServer("read"); })
             .disabled(() => !address.value.trim()),
-          modeButton("html", "HTML", "HTML view", "chevron.left.forwardslash.chevron.right", () => selectFrameMode(true))
+          modeButton("dom", "HTML", "HTML view", "chevron.left.forwardslash.chevron.right", () => { void renderOnServer("dom"); })
             .disabled(() => !address.value.trim()),
-          modeButton("dom", "Interactive", "Interactive DOM streaming", "desktopcomputer", () => { void renderOnServer("dom"); })
+          modeButton("frame", "Frame", "Direct iframe", "desktopcomputer", () => selectFrameMode(true))
             .disabled(() => !address.value.trim()),
           modeButton("stream", "Video", "Video streaming", "play.rectangle", () => { void renderOnServer("stream"); })
             .disabled(() => !address.value.trim()),
