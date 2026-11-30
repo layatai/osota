@@ -36,9 +36,12 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "terminal" {
 		flags := flag.NewFlagSet("terminal", flag.ExitOnError)
 		socket := flags.String("socket", "data/run/terminal.sock", "workspace Unix socket")
-		dir := flags.String("workspace", "data/workspace", "shared directory")
+		dir := flags.String("workspace", "data/workspace", "initial working directory")
+		loginShell := flags.String("login-shell", "", "absolute path to the host login shell")
 		_ = flags.Parse(os.Args[2:])
-		err = terminal.Serve(ctx, terminal.Config{Socket: *socket, Workspace: *dir})
+		err = terminal.Serve(ctx, terminal.Config{
+			Socket: *socket, Workspace: *dir, LoginShell: *loginShell, Tmux: os.Getenv("OSOTA_TMUX"),
+		})
 	} else {
 		err = serve(ctx, os.Args[1:])
 	}

@@ -3,7 +3,10 @@ import { element, json, request, withQuery, type AppContext, type AppInstance } 
 
 type Entry = { name: string; path: string; kind: 'file' | 'folder' | 'other'; size: number; modified: string }
 type Operation = 'copy' | 'move'
-let clipboard: { entry: Entry; location: string; operation: Operation } | undefined
+type TransferItem = { entry: Entry; location: string; operation: Operation }
+type Destination = { folder: string; location: string }
+let clipboard: TransferItem | undefined
+const dragType = 'application/x-osota-file'
 const modifiedDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' })
 const fileURL = (path: string, location: string) => withQuery('/api/file', { path, location })
 
@@ -37,6 +40,7 @@ export function mount(host: HTMLElement, context: AppContext): AppInstance {
     shortcut.prepend(icon)
     locationButtons.set(label, shortcut)
     sidebar.insertBefore(shortcut, terminal)
+    acceptDrop(shortcut, () => ({ folder: '.', location: label }))
     locationPicker.append(new Option(label, label))
     locationPicker.hidden = locationButtons.size < 2
   }
@@ -50,6 +54,7 @@ export function mount(host: HTMLElement, context: AppContext): AppInstance {
   const goUp = button('↑', () => void navigate(parent(directory)), 'os-icon-action')
   goUp.title = 'Parent folder'
   goUp.setAttribute('aria-label', 'Parent folder')
+  acceptDrop(goUp, () => ({ folder: parent(directory), location }))
   const refresh = button('↻', () => void navigate(directory), 'os-icon-action')
   refresh.title = 'Refresh files'
   refresh.setAttribute('aria-label', 'Refresh files')
@@ -124,6 +129,8 @@ export function mount(host: HTMLElement, context: AppContext): AppInstance {
   let busy = false
   let mode: 'file' | 'folder' | 'delete' | 'rename' = 'file'
   let disposed = false
+  let drag: { item: TransferItem; row: HTMLTableRowElement } | undefined
+  let dropTarget: HTMLElement | undefined
 
   function selection() {
     openButton.hidden = !selected || selected.kind === 'other'
@@ -168,6 +175,8 @@ export function mount(host: HTMLElement, context: AppContext): AppInstance {
       row.insertCell().append(label)
       row.insertCell().textContent = modifiedDate.format(new Date(entry.modified))
       row.insertCell().textContent = entry.kind === 'file' ? fileSize(entry.size) : '—'
+      if (entry.kind !== 'other') makeDraggable(row, entry)
+      if (entry.kind === 'folder') acceptDrop(row, () => ({ folder: entry.path, location }))
     }
     if (!entries.length) {
       const empty = body.insertRow().insertCell()
@@ -293,9 +302,11 @@ export function mount(host: HTMLElement, context: AppContext): AppInstance {
   }
 
   async function pasteInto(folder: string) {
-    if (!clipboard || busy || dialog.open) return
-    const item = clipboard
-    const destination = location
+    if (clipboard) await place(clipboard, { folder, location })
+  }
+
+  async function place(item: TransferItem, { folder, location: destination }: Destination) {
+    if (busy || dialog.open || disposed) return
     const ordinaryName = item.entry.name
     const sameFolder = item.location === destination && parent(item.entry.path) === folder
     if (sameFolder && item.operation === 'move') {
@@ -309,10 +320,15 @@ export function mount(host: HTMLElement, context: AppContext): AppInstance {
     status.classList.remove('os-error')
     try {
       await transfer(item.operation, item.entry.path, item.location, target, destination)
-      if (item.operation === 'move') clipboard = undefined
-      if (!disposed && location === destination) {
+      if (item.operation === 'move' && clipboard?.location === item.location && clipboard.entry.path === item.entry.path) {
+        clipboard = clipboard.operation === 'move' ? undefined : {
+          ...clipboard, location: destination, entry: { ...clipboard.entry, path: target, name: label },
+        }
+      }
+      if (!disposed && (location === destination || location === item.location)) {
         await navigate(directory)
-        status.textContent = `${label} ${item.operation === 'copy' ? 'copied' : 'moved'}.`
+        status.textContent = location === destination ? `${label} ${item.operation === 'copy' ? 'copied' : 'moved'}.` :
+          `Moved ${label} to ${destination}.`
       }
     } catch (error) {
       if (!disposed) showStatus(error)
@@ -320,6 +336,64 @@ export function mount(host: HTMLElement, context: AppContext): AppInstance {
       busy = false
       if (!disposed) paste.hidden = !clipboard
     }
+  }
+
+  function highlightDrop(target?: HTMLElement) {
+    if (dropTarget === target) return
+    dropTarget?.classList.remove('os-drop-target')
+    dropTarget = target
+    dropTarget?.classList.add('os-drop-target')
+  }
+
+  function finishDrag() {
+    drag?.row.classList.remove('os-file-dragging')
+    drag = undefined
+    sidebar.removeAttribute('data-file-drag')
+    highlightDrop()
+  }
+
+  function makeDraggable(row: HTMLTableRowElement, entry: Entry) {
+    row.draggable = true
+    row.addEventListener('dragstart', (event) => {
+      if (busy || dialog.open || !event.dataTransfer) {
+        event.preventDefault()
+        return
+      }
+      listing?.abort()
+      drag = { row, item: { entry, location, operation: 'move' } }
+      event.dataTransfer.effectAllowed = 'move'
+      event.dataTransfer.setData(dragType, 'move')
+      row.classList.add('os-file-dragging')
+      sidebar.setAttribute('data-file-drag', '')
+    })
+    row.addEventListener('dragend', finishDrag)
+  }
+
+  function acceptDrop(target: HTMLElement, destination: () => Destination) {
+    function draggedItem(event: DragEvent, to: Destination) {
+      const item = drag?.item
+      if (!item || busy || dialog.open || !event.dataTransfer?.types.includes(dragType)) return
+      if (item.location === to.location && (parent(item.entry.path) === to.folder ||
+        (item.entry.kind === 'folder' && (to.folder === item.entry.path || to.folder.startsWith(item.entry.path + '/'))))) return
+      return item
+    }
+    target.addEventListener('dragover', (event) => {
+      if (!draggedItem(event, destination())) return
+      event.preventDefault()
+      event.dataTransfer!.dropEffect = 'move'
+      highlightDrop(target)
+    })
+    target.addEventListener('dragleave', (event) => {
+      if (dropTarget === target && !(event.relatedTarget instanceof Node && target.contains(event.relatedTarget))) highlightDrop()
+    })
+    target.addEventListener('drop', (event) => {
+      const to = destination()
+      const item = draggedItem(event, to)
+      if (!item) return
+      event.preventDefault()
+      finishDrag()
+      void place(item, to)
+    })
   }
 
   function edit(entry: Entry, action: 'rename' | 'delete') {
@@ -416,13 +490,14 @@ export function mount(host: HTMLElement, context: AppContext): AppInstance {
     if (!disposed) showStatus(error)
   })
   function refreshVisible() {
-    if (!disposed && !busy && !dialog.open && !document.hidden && host.getClientRects().length) void navigate(directory, true)
+    if (!disposed && !busy && !drag && !dialog.open && !document.hidden && host.getClientRects().length) void navigate(directory, true)
   }
   const refreshTimer = window.setInterval(refreshVisible, 4_000)
   return {
     activate: refreshVisible,
     dispose() {
       disposed = true
+      finishDrag()
       listing?.abort()
       window.clearInterval(refreshTimer)
       if (dialog.open) dialog.close()

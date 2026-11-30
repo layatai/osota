@@ -38,11 +38,19 @@ func Bridge(ctx context.Context, socket string, stream io.ReadWriter) (attached 
 }
 
 type Config struct {
-	Socket    string
-	Workspace string
+	Socket     string
+	Workspace  string
+	LoginShell string
+	Tmux       string
 }
 
 func Serve(ctx context.Context, config Config) error {
+	if config.LoginShell != "" && !filepath.IsAbs(config.LoginShell) {
+		return errors.New("the login shell must be an absolute path")
+	}
+	if config.Tmux == "" {
+		config.Tmux = "tmux"
+	}
 	if err := os.MkdirAll(filepath.Dir(config.Socket), 0700); err != nil {
 		return err
 	}
@@ -70,14 +78,14 @@ func Serve(ctx context.Context, config Config) error {
 
 		go func() {
 			defer conn.Close()
-			if err := attach(ctx, conn, multiplexer, config.Workspace, &sessionLock); err != nil && ctx.Err() == nil {
+			if err := attach(ctx, conn, multiplexer, config, &sessionLock); err != nil && ctx.Err() == nil {
 				slog.Debug("terminal attachment ended", "error", err)
 			}
 		}()
 	}
 }
 
-func attach(ctx context.Context, conn net.Conn, socket, workspace string, sessionLock *sync.Mutex) error {
+func attach(ctx context.Context, conn net.Conn, socket string, config Config, sessionLock *sync.Mutex) error {
 	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
 	defer stop()
 	_ = conn.SetReadDeadline(time.Now().Add(10 * time.Second))
@@ -96,10 +104,14 @@ func attach(ctx context.Context, conn net.Conn, socket, workspace string, sessio
 
 	// tmux retains the screen and scrollback while browser PTYs come and go.
 	tmux := func(ctx context.Context, args ...string) *exec.Cmd {
-		return exec.CommandContext(ctx, "tmux", append([]string{"-S", socket, "-f", "/dev/null"}, args...)...)
+		command := exec.CommandContext(ctx, config.Tmux, append([]string{"-S", socket, "-f", "/dev/null"}, args...)...)
+		if config.LoginShell != "" {
+			command.Env = append(os.Environ(), "SHELL="+config.LoginShell)
+		}
+		return command
 	}
 	sessionLock.Lock()
-	err = prepareSession(ctx, tmux, workspace, size)
+	err = prepareSession(ctx, tmux, config, size)
 	sessionLock.Unlock()
 	if err != nil {
 		return err
@@ -115,7 +127,7 @@ func attach(ctx context.Context, conn net.Conn, socket, workspace string, sessio
 	}
 
 	command := tmux(ctx, "attach-session", "-t", "osota")
-	command.Env = append(os.Environ(), "TERM=xterm-256color")
+	command.Env = append(command.Environ(), "TERM=xterm-256color")
 	ptmx, err := pty.StartWithSize(command, size)
 	if err != nil {
 		return err
@@ -152,13 +164,20 @@ func attach(ctx context.Context, conn net.Conn, socket, workspace string, sessio
 	return err
 }
 
-func prepareSession(ctx context.Context, tmux func(context.Context, ...string) *exec.Cmd, workspace string, size *pty.Winsize) error {
+func prepareSession(ctx context.Context, tmux func(context.Context, ...string) *exec.Cmd, config Config, size *pty.Winsize) error {
 	if tmux(ctx, "has-session", "-t", "osota").Run() == nil {
 		return nil
 	}
-	output, err := tmux(ctx, "new-session", "-d", "-s", "osota", "-c", workspace, "-x", fmt.Sprint(size.Cols), "-y", fmt.Sprint(size.Rows), "/bin/bash",
+	shell := []string{"/bin/bash"}
+	if config.LoginShell != "" {
+		shell = []string{config.LoginShell, "-l"}
+	}
+	args := []string{"new-session", "-d", "-s", "osota", "-c", config.Workspace, "-x", fmt.Sprint(size.Cols), "-y", fmt.Sprint(size.Rows), "--"}
+	args = append(args, shell...)
+	args = append(args,
 		";", "set-option", "-g", "status", "off",
-		";", "set-option", "-as", "terminal-overrides", ",xterm-256color:smcup@:rmcup@:E3@").CombinedOutput()
+		";", "set-option", "-as", "terminal-overrides", ",xterm-256color:smcup@:rmcup@:E3@")
+	output, err := tmux(ctx, args...).CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("start workspace shell: %w: %s", err, output)
 	}

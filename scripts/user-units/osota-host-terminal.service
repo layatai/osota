@@ -1,0 +1,17 @@
+[Unit]
+Description=Osota host Terminal
+After=osota.service
+Wants=osota.service
+
+[Service]
+UMask=0077
+RuntimeDirectory=osota
+RuntimeDirectoryMode=0700
+EnvironmentFile=%h/.local/state/osota/config
+ExecStartPre=/usr/bin/rm -f %t/osota/terminal.sock
+ExecStart=%h/.local/share/osota/current/osota terminal -socket %t/osota/terminal.sock -workspace %h -login-shell ${OSOTA_LOGIN_SHELL}
+Restart=on-failure
+RestartSec=3s
+
+[Install]
+WantedBy=default.target

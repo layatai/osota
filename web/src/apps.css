@@ -44,6 +44,7 @@
 
 .os-files {
   display: grid;
+  position: relative;
   grid-template-columns: clamp(140px, 30%, 180px) minmax(0, 1fr);
   overflow: hidden;
   container: files / inline-size;
@@ -157,6 +158,13 @@
 .os-file-table tbody tr:nth-child(even) { background: #f4f3eb; }
 .os-file-table tbody tr[data-path]:hover { background: #edf0e6; }
 .os-file-table tbody tr.os-selected { background: #e3ecdf; }
+.os-file-table tr[draggable='true'] .os-file-name { cursor: grab; }
+.os-file-table tr.os-file-dragging { opacity: .5; }
+.os-file-table tbody tr.os-drop-target, .os-action.os-drop-target {
+  outline: 2px solid #568265;
+  outline-offset: -2px;
+  background: #d7e9d9;
+}
 .os-file-table .os-file-empty { padding: 16px; text-align: start; }
 .os-file-name {
   justify-content: flex-start;
@@ -437,6 +445,18 @@
 
 @container files (max-width: 490px) {
   .os-sidebar { display: none; }
+  .os-sidebar[data-file-drag] {
+    display: flex;
+    position: absolute;
+    z-index: 2;
+    inset: 0 0 auto;
+    flex-direction: row;
+    overflow: auto;
+    padding: 4px 8px;
+    border-bottom: 1px solid var(--line, #e3e2d7);
+  }
+  .os-sidebar[data-file-drag] .os-location { flex: none; width: auto; white-space: nowrap; }
+  .os-sidebar[data-file-drag] .os-location-terminal { display: none; }
   .os-box-main { grid-column: 1 / -1; }
   .os-location-picker:not([hidden]) {
     display: block;

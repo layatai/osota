@@ -4,15 +4,15 @@ Osota is a browser desktop for one owner. Terminal, Files, and Text Editor share
 
 ## Install on Linux
 
-Run this from a regular login account on an x86-64 or ARM64 Linux server with Docker, systemd, Python 3, and a running Tailscale connection. Enable MagicDNS and Tailscale HTTPS certificates first. The account needs Docker and certificate access.
+Run this from the Linux account that should operate Osota on an x86-64 or ARM64 server with systemd, tmux, Python 3, and a running Tailscale connection. Enable MagicDNS and Tailscale HTTPS certificates first. The account needs permission to obtain its Tailscale certificate.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/layatai/osota/main/install.sh | bash
 ```
 
-The installer verifies the GitHub release checksum, installs the Go binary and web assets, then builds and starts the isolated Terminal container. It prints the private desktop URL when both services are ready. The default port is 8443. Terminal runs with local Git, Node.js, and Java tools in a container with outbound networking disabled.
+The installer verifies the GitHub release checksum, installs the Go binary and web assets, and starts the desktop and a separate host Terminal service. It prints the private desktop URL when both services are ready. The default port is 8443. Host Terminal opens the account’s login shell in its home directory and uses its installed tools, network, and Linux permissions, including any existing Docker or sudo access.
 
-Use `bash -s -- --check` after the pipe to check prerequisites and download integrity without installing. Pass `--port` to choose another port or `--owner` to select the Tailscale login on a tagged server. Use `--upgrade` to replace an existing installation. Upgrading restarts Terminal and preserves files and notes under `~/.local/state/osota/data`.
+Use `bash -s -- --check` after the pipe to check prerequisites and download integrity. Pass `--port` to choose another port or `--owner` to select the Tailscale login on a tagged server. Use `--upgrade` to upgrade an existing installation in its current Terminal mode. To migrate an existing container installation, pass `--upgrade --terminal host` after finishing any running Terminal jobs. `--terminal container` selects the Docker mode. Upgrades preserve files and notes under `~/.local/state/osota/data`.
 
 ### Open existing folders in Files
 
@@ -24,9 +24,11 @@ Add named, absolute directory paths to `~/.local/state/osota/data/app/folders.js
 }
 ```
 
-Restart the desktop with `systemctl --user restart osota.service`. Files and Text Editor use the original files in each configured folder. Access follows the service account’s Linux permissions. Osota’s private data, TLS files, and active release files are protected. The Terminal container continues to mount the Osota workspace.
+Restart the desktop with `systemctl --user restart osota.service`. Files and Text Editor use the original files in each configured folder. Access follows the service account’s Linux permissions. Files protects Osota’s private data, TLS files, and active release files. Host Terminal runs in a separate user service so its shell can survive a desktop-service restart.
 
 Right-click a file or folder in Files for **Rename**, **Copy**, or **Cut**. Navigate to a destination and choose **Paste**, or right-click a folder and choose **Paste Into**. Existing destination items are protected from replacement. Moves require the source and destination to be on the same filesystem. The desktop, window titles, and dock also have right-click menus. Press **Shift+F10** on a focused item to open its menu from the keyboard.
+
+Drag a file or folder onto another folder to move it there. Drop onto **Home** or **Workspace** to move it to that location’s top level, or onto the **Parent folder** button to move it one level up.
 
 ## Build
 
@@ -82,7 +84,7 @@ env -i PATH="$PATH" HOME="$osota_preview/data/workspace" \
   -workspace "$osota_preview/data/workspace"
 ```
 
-## Deploy on Linux
+## Manually deploy in container mode
 
 Use a systemd host with Tailscale, rootless Podman, slirp4netns, and nftables. Create a dedicated unprivileged account and group named `osota` with subordinate UID/GID ranges for Podman. Keep its home separate from `/var/lib/osota`. Use working cgroup v2 delegation for the workspace's resource limits.
 
