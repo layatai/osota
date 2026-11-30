@@ -1,8 +1,9 @@
 import { bindContextMenu, type MenuItem } from "./context-menu";
 import "./style.css";
 import "./apps.css";
+import "./ui/ui.css";
 import { appIcon } from "./icons";
-import { terminalFont, type AppContext, type AppInstance, type AppName } from "./shared";
+import { terminalFont, type AppContext, type AppInstance, type AppName, type Command, type CommandMenu, type Shortcut } from "./shared";
 
 // Sizes from docs/ui-sizing-spacing.md. Terminal's default is replaced by terminalSize().
 const apps = {
@@ -38,6 +39,7 @@ const dock = document.querySelector<HTMLElement>("#dock")!;
 const space = document.querySelector<HTMLElement>("#windows")!;
 const appLinks = document.querySelector<HTMLElement>("#app-links")!;
 const windowLinks = document.querySelector<HTMLElement>("#window-links")!;
+const appMenus = document.querySelector<HTMLElement>("#app-menus")!;
 const dockButtons = new Map<AppName, HTMLButtonElement>();
 const context: AppContext = {
   openApp: (name) => { void openApp(name); },
@@ -60,9 +62,153 @@ function closeMenus() {
   });
 }
 
+// ---- Global menu bar ----------------------------------------------------------------------
+// macOS layout: Osota menu, the focused app's bold menu, its command menus, Edit, Window.
+
+const glyphs: Record<string, string> = { command: "⌘", shift: "⇧", option: "⌥", control: "⌃" };
+const keyNames: Record<string, string> = { enter: "↩", backspace: "⌫", delete: "⌦", escape: "⎋", arrowup: "↑", arrowdown: "↓", arrowleft: "←", arrowright: "→", " ": "Space" };
+function formatShortcut({ key, modifiers }: Shortcut) {
+  const order = ["control", "option", "shift", "command"] as const;
+  return order.filter((m) => modifiers.includes(m)).map((m) => glyphs[m]).join("") + (keyNames[key.toLowerCase()] ?? key.toUpperCase());
+}
+function matchesShortcut(event: KeyboardEvent, { key, modifiers }: Shortcut) {
+  return event.key.toLowerCase() === key.toLowerCase() && event.metaKey === modifiers.includes("command") &&
+    event.shiftKey === modifiers.includes("shift") && event.altKey === modifiers.includes("option") && event.ctrlKey === modifiers.includes("control");
+}
+
+// Menu clicks move focus to the menu, so commands run against the control that had focus before.
+let lastFocus: HTMLElement | undefined;
+document.addEventListener("focusin", (event) => {
+  if (event.target instanceof HTMLElement && event.target.closest(".desktop-window")) lastFocus = event.target;
+});
+function run(command: NonNullable<Command>) {
+  closeMenus();
+  if (command.disabled?.()) return;
+  if (lastFocus?.isConnected && lastFocus.closest(".desktop-window") === active?.element) lastFocus.focus({ preventScroll: true });
+  command.action();
+}
+
+const editCommand = (label: string, key: string, exec: string, modifiers: Shortcut["modifiers"] = ["command"]): Command =>
+  ({ label, shortcut: { key, modifiers }, native: true, action: () => { document.execCommand(exec); } });
+const editMenu: CommandMenu = {
+  title: "Edit",
+  items: [
+    editCommand("Undo", "z", "undo"),
+    editCommand("Redo", "z", "redo", ["shift", "command"]),
+    null,
+    editCommand("Cut", "x", "cut"),
+    editCommand("Copy", "c", "copy"),
+    { label: "Paste", shortcut: { key: "v", modifiers: ["command"] }, native: true, action: () => {
+      // execCommand("paste") is blocked in Chrome; read the clipboard and insert instead.
+      const target = lastFocus;
+      void navigator.clipboard.readText().then((text) => { target?.focus(); document.execCommand("insertText", false, text); }).catch(() => {});
+    } },
+    editCommand("Select All", "a", "selectAll"),
+  ],
+};
+
+function menuItems(items: Command[]): HTMLElement[] {
+  return items.map((command) => {
+    if (!command) return Object.assign(document.createElement("div"), { className: "context-menu-divider" });
+    const item = button(command.label, () => run(command));
+    item.className = "menu-item";
+    item.disabled = Boolean(command.disabled?.());
+    if (command.danger) item.classList.add("context-menu-danger");
+    const label = document.createElement("span");
+    label.textContent = command.label;
+    item.append(label);
+    if (command.shortcut) {
+      const keys = document.createElement("kbd");
+      keys.textContent = formatShortcut(command.shortcut);
+      item.append(keys);
+      item.setAttribute("aria-keyshortcuts", command.shortcut.modifiers.map((m) => ({ command: "Meta", shift: "Shift", option: "Alt", control: "Control" })[m]).join("+") + "+" + command.shortcut.key.toUpperCase());
+    }
+    return item;
+  });
+}
+
+function bindMenu(menu: HTMLDetailsElement, items?: () => Command[]) {
+  menu.addEventListener("toggle", () => {
+    if (!menu.open) return;
+    if (items) menu.querySelector(".menu-panel")!.replaceChildren(...menuItems(items()));
+    document.querySelectorAll<HTMLDetailsElement>(".desktop-menu[open]").forEach((other) => {
+      if (other !== menu) other.open = false;
+    });
+  });
+  // Like macOS: once one menu is open, hovering another title switches to it.
+  menu.querySelector("summary")!.addEventListener("pointerenter", () => {
+    if (!menu.open && document.querySelector(".desktop-menu[open]")) menu.open = true;
+  });
+}
+
+function makeMenu(title: string, items: () => Command[], bold = false): HTMLDetailsElement {
+  const menu = document.createElement("details");
+  menu.className = "desktop-menu";
+  const summary = document.createElement("summary");
+  summary.textContent = title;
+  if (bold) summary.classList.add("desktop-menu-app");
+  const panel = document.createElement("div");
+  panel.className = "menu-panel";
+  menu.append(summary, panel);
+  bindMenu(menu, items);
+  return menu;
+}
+
+function activeMenus(): CommandMenu[] {
+  if (!active) return [];
+  const win = active;
+  const label = apps[win.name].label;
+  const own = win.instance?.commands ?? [];
+  return [
+    { title: label, items: [
+      { label: `Hide ${label}`, action: () => win.minimize.click() },
+      null,
+      { label: `Close ${label}`, action: () => win.close.click() },
+    ] },
+    ...own.filter((menu) => menu.title !== "Edit"),
+    own.find((menu) => menu.title === "Edit") ?? editMenu,
+  ];
+}
+
+let renderedFor: DesktopWindow | undefined | null = null;
+let renderedInstance: AppInstance | undefined;
+function renderMenus() {
+  if (renderedFor === active && renderedInstance === active?.instance) return;
+  renderedFor = active;
+  renderedInstance = active?.instance;
+  appMenus.replaceChildren(...activeMenus().map((menu, i) => makeMenu(menu.title, () => menu.items, i === 0)));
+}
+
+const textEditingKeys = new Set(["x", "c", "v", "a", "z", "backspace"]);
+// Shortcuts from the focused app's menus. Capture phase so they work inside Terminal and editors too.
+document.addEventListener("keydown", (event) => {
+  if (!active || event.defaultPrevented || document.querySelector("dialog[open]")) return;
+  if (!(event.target instanceof Node) || !(active.element.contains(event.target) || event.target === document.body)) return;
+  for (const menu of activeMenus()) {
+    for (const command of menu.items) {
+      if (!command?.shortcut || command.native || !matchesShortcut(event, command.shortcut)) continue;
+      if (command.disabled?.()) {
+        // Text-editing keys go back to the browser so they still work in fields (⌘C, ⌘⌫…);
+        // anything else is swallowed so Chrome doesn't act on it (⌘S would open Save Page As).
+        if (!textEditingKeys.has(command.shortcut.key.toLowerCase())) event.preventDefault();
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      run(command);
+      return;
+    }
+  }
+}, { capture: true });
+
 function syncWindowState() {
   const linked = [...windows.values()].sort((a, b) => b.z - a.z);
-  windowLinks.replaceChildren(...linked.map((win) => {
+  renderMenus();
+  windowLinks.replaceChildren(...(active ? menuItems([
+    { label: "Minimize", action: () => active?.minimize.click() },
+    { label: active.restore ? "Restore" : "Zoom", action: () => active?.maximize.click() },
+    null,
+  ]) : []), ...linked.map((win) => {
     const name = apps[win.name].label;
     const item = button(name, () => { closeMenus(); void openApp(win.name, true); });
     item.textContent = name;
@@ -334,6 +480,7 @@ function mountWindow(win: DesktopWindow): Promise<AppInstance | undefined> {
     delete host.dataset.loading;
     const instance = mount(host, context);
     win.instance = instance;
+    if (win === active) renderMenus();
     if (document.activeElement === win.element) instance.activate?.();
     return instance;
   }).catch(() => {
@@ -394,14 +541,8 @@ for (const name of names) {
   appLinks.append(item);
 }
 
-for (const menu of document.querySelectorAll<HTMLDetailsElement>(".desktop-menu")) {
-  menu.addEventListener("toggle", () => {
-    if (!menu.open) return;
-    document.querySelectorAll<HTMLDetailsElement>(".desktop-menu[open]").forEach((other) => {
-      if (other !== menu) other.open = false;
-    });
-  });
-}
+appLinks.prepend(...menuItems([{ label: "Search Apps…", shortcut: { key: "k", modifiers: ["command"] }, native: true, action: () => openLauncher() }, null]));
+for (const menu of document.querySelectorAll<HTMLDetailsElement>(".desktop-menu")) bindMenu(menu);
 document.addEventListener("pointerdown", (event) => {
   if (event.target instanceof Element && !event.target.closest(".desktop-menu")) closeMenus();
 });

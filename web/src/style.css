@@ -603,3 +603,11 @@ button:focus-visible, summary:focus-visible {
 .launcher-hint { margin-inline-start: auto; color: var(--muted); font-size: var(--text-xs); }
 .launcher-option[aria-selected="true"] .launcher-hint { color: #e3efe6; }
 .launcher-empty { padding: var(--space-3) var(--space-2); color: var(--muted); }
+
+/* Global menu bar items: label on the left, shortcut on the right, as on macOS. */
+.desktop-menu-app { font-weight: 700; }
+.menu-panel .menu-item { display: flex; align-items: center; justify-content: space-between; gap: var(--space-5); }
+.menu-panel .menu-item kbd { color: var(--muted); font: inherit; letter-spacing: .04em; }
+.menu-panel .menu-item:hover:enabled kbd { color: inherit; }
+.menu-panel button:disabled { color: var(--muted); cursor: default; background: transparent; }
+.menu-panel { white-space: nowrap; }

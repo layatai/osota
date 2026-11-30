@@ -2,20 +2,26 @@ import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
 import { element, request, terminalFont, type AppInstance } from "../shared";
+import { Button, CommandMenu, Divider, HStack, mount as mountView, Spacer, state, Text } from "../ui";
 import "./terminal.css";
 
 export function mount(host: HTMLElement): AppInstance {
+  // xterm.js owns the screen; the footer and menus use Osota UI.
   const app = element("div", "terminal-app");
   const body = element("div", "terminal-screen");
-  const footer = element("div", "terminal-footer");
-  const indicator = element("span", "terminal-status");
-  indicator.setAttribute("role", "status");
-  const retry = element("button", "terminal-retry", "Reconnect");
-  retry.type = "button";
-  retry.hidden = true;
-  footer.append(indicator, retry);
-  app.append(body, footer);
+  app.append(body);
   host.append(app);
+  const connection = state<{ message: string; state: "connecting" | "connected" | "offline" }>({ message: "Connecting to workspace", state: "connecting" });
+  const footer = HStack({ spacing: 8 },
+    Text("●").font("caption").foregroundStyle(() => connection.value.state === "connected" ? "#a6d5ad" : "#d29b5e"),
+    Text(() => connection.value.message).accessibilityAddTraits("updatesFrequently"),
+    Spacer(),
+    Button("Reconnect", () => reconnect()).buttonStyle("plain")
+      .className("terminal-retry")
+      .hidden(() => connection.value.state === "connected")
+      .disabled(() => connection.value.state === "connecting"),
+  ).className("terminal-footer");
+  const { dispose: disposeFooter } = mountView(app, footer);
 
   const term = new Terminal({
     allowProposedApi: false,
@@ -50,10 +56,7 @@ export function mount(host: HTMLElement): AppInstance {
   let lastSize = "";
 
   function status(message: string, state: "connecting" | "connected" | "offline") {
-    indicator.textContent = message;
-    indicator.dataset.state = state;
-    retry.hidden = state === "connected";
-    retry.disabled = state === "connecting";
+    connection.value = { message, state };
   }
 
   function send(kind: number, bytes: Uint8Array) {
@@ -169,12 +172,20 @@ export function mount(host: HTMLElement): AppInstance {
     }
   }
 
-  retry.addEventListener("click", () => {
+  function reconnect() {
     clearTimeout(retryTimer);
     void connect();
-  });
+  }
   void connect();
   return {
+    commands: [
+      CommandMenu("Shell",
+        Button("Reconnect", reconnect).disabled(() => connection.value.state !== "offline"),
+        Divider(),
+        Button("Clear Scrollback", () => term.clear()),
+        Button("Reset Terminal", () => term.reset()),
+      ),
+    ],
     activate() {
       scheduleResize();
       term.focus();
@@ -186,6 +197,7 @@ export function mount(host: HTMLElement): AppInstance {
       observer.disconnect();
       transport?.close();
       term.dispose();
+      disposeFooter();
     },
   };
 }
