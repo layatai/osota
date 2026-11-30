@@ -412,6 +412,94 @@ document.addEventListener("keydown", (event) => {
   open.open = false;
   open.querySelector("summary")?.focus();
 });
+// App launcher: ⌘K or the menu bar button opens a Spotlight-style search over the apps.
+const launcher = document.querySelector<HTMLDialogElement>("#launcher")!;
+const launcherInput = document.querySelector<HTMLInputElement>("#launcher-input")!;
+const launcherResults = document.querySelector<HTMLUListElement>("#launcher-results")!;
+let matches: AppName[] = [];
+let selected = 0;
+
+function renderLauncher() {
+  const query = launcherInput.value.trim().toLowerCase();
+  const score = (name: AppName) => {
+    const label = apps[name].label.toLowerCase();
+    if (label.startsWith(query)) return 0;
+    if (label.split(" ").some((word) => word.startsWith(query))) return 1;
+    return label.includes(query) ? 2 : -1;
+  };
+  matches = names.filter((name) => score(name) >= 0).sort((a, b) => score(a) - score(b));
+  selected = Math.min(selected, Math.max(0, matches.length - 1));
+  launcherResults.replaceChildren(...matches.map((name, i) => {
+    const option = document.createElement("li");
+    option.id = `launcher-${name}`;
+    option.className = "launcher-option";
+    option.setAttribute("role", "option");
+    option.setAttribute("aria-selected", String(i === selected));
+    const label = document.createElement("span");
+    label.textContent = apps[name].label;
+    const hint = document.createElement("span");
+    hint.className = "launcher-hint";
+    hint.textContent = windows.has(name) ? "Open" : "";
+    option.append(appIcon(name), label, hint);
+    option.addEventListener("pointermove", () => { if (selected !== i) { selected = i; renderLauncher(); } });
+    option.addEventListener("click", () => launch(name));
+    return option;
+  }));
+  if (!matches.length) {
+    const empty = document.createElement("li");
+    empty.className = "launcher-empty";
+    empty.textContent = "No matching apps";
+    launcherResults.append(empty);
+  }
+  if (matches.length) launcherInput.setAttribute("aria-activedescendant", `launcher-${matches[selected]}`);
+  else launcherInput.removeAttribute("aria-activedescendant");
+}
+
+function openLauncher() {
+  if (launcher.open) return;
+  closeMenus();
+  launcherInput.value = "";
+  selected = 0;
+  renderLauncher();
+  launcher.showModal();
+  launcherInput.focus();
+}
+
+function launch(name: AppName) {
+  launcher.close();
+  void openApp(name);
+}
+
+document.querySelector("#launcher-button")!.addEventListener("click", openLauncher);
+// Capture phase so ⌘K works while Terminal or the editor has focus. Ctrl+K is left alone: it is kill-line in the shell.
+document.addEventListener("keydown", (event) => {
+  if (event.metaKey && !event.ctrlKey && !event.altKey && event.key.toLowerCase() === "k") {
+    event.preventDefault();
+    event.stopPropagation();
+    if (launcher.open) launcher.close();
+    else openLauncher();
+  }
+}, { capture: true });
+launcherInput.addEventListener("input", () => { selected = 0; renderLauncher(); });
+launcherInput.addEventListener("keydown", (event) => {
+  if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+    event.preventDefault();
+    if (!matches.length) return;
+    selected = (selected + (event.key === "ArrowDown" ? 1 : -1) + matches.length) % matches.length;
+    renderLauncher();
+    document.getElementById(`launcher-${matches[selected]}`)?.scrollIntoView({ block: "nearest" });
+  } else if (event.key === "Enter" && matches.length) {
+    event.preventDefault();
+    launch(matches[selected]);
+  } else if (event.key === "Escape") {
+    // A search input would otherwise spend the first Escape clearing itself.
+    event.preventDefault();
+    launcher.close();
+  }
+});
+// A click on the backdrop lands on the dialog element itself.
+launcher.addEventListener("click", (event) => { if (event.target === launcher) launcher.close(); });
+
 const workspaceShortcut = document.querySelector<HTMLButtonElement>("#workspace-shortcut")!;
 workspaceShortcut.addEventListener("click", () => { void openApp("files"); });
 bindContextMenu(workspaceShortcut, "Workspace", () => [

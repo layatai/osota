@@ -22,8 +22,18 @@
           </details>
         </nav>
       </div>
-      <time id="desktop-clock" class="desktop-clock"></time>
+      <div class="menubar-status">
+        <button class="menubar-icon" id="launcher-button" type="button" aria-label="Search apps" title="Search apps (⌘K)" aria-haspopup="dialog">
+          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><circle cx="6.5" cy="6.5" r="4.75" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="m10 10 4 4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+        </button>
+        <time id="desktop-clock" class="desktop-clock"></time>
+      </div>
     </header>
+    <dialog class="launcher" id="launcher" aria-label="App launcher">
+      <input class="launcher-input" id="launcher-input" type="search" placeholder="Search apps" autocomplete="off" spellcheck="false"
+        role="combobox" aria-expanded="true" aria-controls="launcher-results" aria-autocomplete="list" />
+      <ul class="launcher-results" id="launcher-results" role="listbox" aria-label="Apps"></ul>
+    </dialog>
     <main class="desktop" aria-label="Desktop">
       <button class="workspace-shortcut" id="workspace-shortcut" type="button">
         <span class="shortcut-folder" aria-hidden="true"></span>
