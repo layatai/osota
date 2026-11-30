@@ -1,7 +1,7 @@
 import { APIError, json, request, withQuery, type AppContext, type AppInstance } from '../shared'
 import {
   Button, Color, CommandMenu, ContentUnavailableView, Divider, HStack, Image, List, mount as mountView,
-  NavigationSplitView, Spacer, state, Text, TextEditor, TextField, VStack,
+  NavigationSplitView, Picker, Spacer, state, Text, TextEditor, TextField, VStack,
 } from '../ui'
 
 type Note = { id: string; title: string; body: string; updated: string; version: string }
@@ -115,6 +115,14 @@ export function mount(host: HTMLElement, _context: AppContext): AppInstance {
 
   const detail = VStack({ spacing: 0 },
     HStack({ spacing: 4 },
+      // Narrow windows hide the sidebar; this picker keeps every note reachable (see apps.css).
+      Picker('Note', {
+        get: () => current.value?.id ?? '',
+        set: id => { const note = items.value.find(item => item.id === id); if (note && note.id !== current.value?.id && canClose()) select(note) },
+      }, () => [
+        ...(current.value && !current.value.id ? [{ value: '', label: title.value || 'New note' }] : []),
+        ...items.value.map(note => ({ value: note.id, label: note.title })),
+      ]).className('os-note-picker'),
       Text(() => current.value?.updated ? noteDate.format(new Date(current.value.updated)) : 'New note')
         .foregroundStyle(Color.secondary).frame({ maxWidth: Infinity, alignment: 'leading' }),
       Button('Delete', () => { confirmingDelete.value = true }, { role: 'destructive' })

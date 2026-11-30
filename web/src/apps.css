@@ -497,3 +497,8 @@
 /* Notes keeps its document look on Osota UI controls. */
 .os-surface .ui-text-field.os-note-title { border-color: transparent; background: transparent; }
 .os-surface .ui-text-editor.os-note-body { padding: 8px; font: inherit; line-height: 1.6; }
+/* Notes in narrow windows: the sidebar hides, so a picker switches notes instead. */
+.os-note-picker { display: none; max-width: 140px; }
+@container ui-split (max-width: 420px) {
+  .os-note-picker { display: block; }
+}
