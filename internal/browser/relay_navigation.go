@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
-	"mime"
 	"net/http"
 	"net/url"
 	"strings"
@@ -17,8 +16,7 @@ import (
 
 // FrameNavigation is a navigation offered by the relay rather than by upstream JavaScript.
 type FrameNavigation struct {
-	Address     string `json:"address"`
-	Interactive bool   `json:"interactive,omitempty"`
+	Address string `json:"address"`
 }
 
 type frameTicket struct {
@@ -89,27 +87,14 @@ func (r *relay) interceptFrameRedirect(response *http.Response, parent string, u
 		}
 	}
 	response.StatusCode, response.Status = http.StatusOK, "200 OK"
-	r.setFrameHandoff(response, parent, "Website redirect", label, ticket)
+	r.setFrameHandoff(response, parent, label, ticket)
 	return true
 }
 
-func (r *relay) offerFrameFallback(response *http.Response, parent string) bool {
-	if response.StatusCode != http.StatusBadRequest || response.Request.Method != http.MethodGet {
-		return false
-	}
-	if kind, _, _ := mime.ParseMediaType(response.Header.Get("Content-Type")); kind != "text/html" {
-		return false
-	}
-	r.setFrameHandoff(response, parent, "This page couldn’t open in HTML mode", "Open in server-rendered view", frameTicket{
-		FrameNavigation: FrameNavigation{Address: response.Request.URL.String(), Interactive: true}, Activation: true,
-	})
-	return true
-}
-
-func (r *relay) setFrameHandoff(response *http.Response, parent, title, label string, ticket frameTicket) {
+func (r *relay) setFrameHandoff(response *http.Response, parent, label string, ticket frameTicket) {
 	_ = response.Body.Close()
-	body := `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>` +
-		html.EscapeString(title) + `</title><main><h1>` + html.EscapeString(title) + `</h1>`
+	body := `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Website redirect</title><main><h1>Website redirect</h1>`
 	switch {
 	case ticket.Address == "" || !ticket.Activation:
 		body += `<p>` + html.EscapeString(label) + `</p>`

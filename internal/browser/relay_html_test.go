@@ -89,6 +89,7 @@ func TestHTMLRelayInterceptsDocumentsAndRespectsFraming(t *testing.T) {
 		case "/reject-iframe":
 			w.Header().Set("Content-Type", "text/html")
 			if r.Header.Get("Sec-Fetch-Dest") == "iframe" {
+				w.Header().Set("Content-Security-Policy", policy)
 				w.WriteHeader(http.StatusBadRequest)
 				_, _ = io.WriteString(w, "<p>Upstream iframe error</p>")
 				return
@@ -158,22 +159,14 @@ func TestHTMLRelayInterceptsDocumentsAndRespectsFraming(t *testing.T) {
 	if _, ok := relays.ResolveFrameNavigation(origin.String(), ticket, false); ok {
 		t.Fatal("cross-site navigation did not require a click")
 	}
-	if nav, ok := relays.ResolveFrameNavigation(origin.String(), ticket, true); !ok || nav.Interactive ||
+	if nav, ok := relays.ResolveFrameNavigation(origin.String(), ticket, true); !ok ||
 		nav.Address != "https://www.example.test/article?x=1&y=2" {
 		t.Fatalf("unexpected redirect handoff: %+v, accepted %t", nav, ok)
 	}
 	blocked, body := get(origin.String()+"/reject-iframe", "iframe", "same-site")
-	if blocked.StatusCode != http.StatusBadRequest || !strings.Contains(body, ">Open in server-rendered view</button>") ||
-		!strings.Contains(strings.Join(blocked.Header.Values("Content-Security-Policy"), ";"), "frame-ancestors "+parent.String()) {
-		t.Fatalf("iframe rejection did not offer a fallback: %s %s", blocked.Status, body)
-	}
-	ticket = frameHandoffTicket(t, body)
-	if _, ok := relays.ResolveFrameNavigation(origin.String(), ticket, false); ok {
-		t.Fatal("renderer fallback did not require a click")
-	}
-	if nav, ok := relays.ResolveFrameNavigation(origin.String(), ticket, true); !ok || !nav.Interactive ||
-		nav.Address != upstream.URL+"/reject-iframe" {
-		t.Fatalf("unexpected fallback handoff: %+v, accepted %t", nav, ok)
+	if blocked.StatusCode != http.StatusBadRequest || !strings.Contains(body, "Upstream iframe error") ||
+		strings.Contains(body, "data-navigation=") || !slices.Equal(blocked.Header.Values("Content-Security-Policy"), wantPolicies) {
+		t.Fatalf("upstream error was replaced: %s %v %s", blocked.Status, blocked.Header, body)
 	}
 	unframed, body := get(origin.String()+"/reject-iframe", "document", "none")
 	if unframed.StatusCode != http.StatusOK || !strings.Contains(body, "Top-level page") {

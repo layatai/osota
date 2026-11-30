@@ -4,7 +4,7 @@ import { browserDOM } from "./browser-dom";
 import { receiveBrowserMedia } from "./browser-video";
 
 type Route = { address: string; url: string };
-type FrameHandoff = { address: string; interactive?: boolean };
+type FrameHandoff = { address: string };
 type RenderMode = "dom" | "stream" | "read";
 type RenderMessage =
   | { type: "ready" }
@@ -194,10 +194,7 @@ export function mount(host: HTMLElement): AppInstance {
         source, ticket, activated: navigator.userActivation.isActive,
       }));
       if (disposed || navigation !== current || !htmlIframe.value || rendering.value) return;
-      if (handoff.interactive) {
-        address.value = handoff.address;
-        void renderOnServer("stream");
-      } else if (redirectHops >= 10) {
+      if (redirectHops >= 10) {
         status.value = "Too many redirects.";
       } else {
         redirectHops++;

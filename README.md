@@ -52,7 +52,7 @@ Choose **HTML** to frame the original page on a separate relay origin. Osota rew
 
 In **HTML** mode, Chrome loads cross-origin resources such as images, stylesheets and APIs directly. The site's Content Security Policy and standard browser CORS rules apply. Same-origin requests use the Osota relay and the server's DNS.
 
-HTML links to the current site use its relay, including links that ask for a new tab. HTTPS redirects between a domain and its `www` name follow automatically. Other cross-origin redirects offer a Continue button without a second confirmation. Ordinary cross-origin links still ask before opening through the server. If a site returns an HTML error with HTTP 400 to the iframe, Osota offers the server-rendered view instead. Nested frames are limited to the current site's relay.
+HTML links to the current site use its relay, including links that ask for a new tab. HTTPS redirects between a domain and its `www` name follow automatically. Other cross-origin redirects offer a Continue button without a second confirmation. Ordinary cross-origin links still ask before opening through the server. Nested frames are limited to the current site's relay.
 
 **Settings → Network** shows the server's hostname, addresses, nameservers, and DNS search domains. It also shows per-interface DNS where systemd-resolved reports it.
 

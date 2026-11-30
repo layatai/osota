@@ -240,9 +240,6 @@ func (m *Relays) proxy(route *relay, target *url.URL, intercept bool) *httputil.
 				}
 			}
 			if intercept {
-				if r.Request.Header.Get("Sec-Fetch-Dest") == "iframe" && route.offerFrameFallback(r, m.origin.String()) {
-					return nil
-				}
 				return interceptHTMLResponse(r, route.origin, m.origin, target)
 			}
 			return nil
