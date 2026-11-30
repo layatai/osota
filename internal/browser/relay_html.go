@@ -37,10 +37,11 @@ func interceptHTMLResponse(response *http.Response, relayOrigin string, parent, 
 		(response.StatusCode >= 300 && response.StatusCode < 400) {
 		return nil
 	}
-	if request.Header.Get("Sec-Fetch-Dest") == "iframe" && request.Header.Get("Sec-Fetch-Site") != "same-origin" {
+	if request.Header.Get("Sec-Fetch-Dest") == "iframe" {
 		if overrideFrame {
+			// A link in the iframe can initiate a same-origin request inside Osota's frame.
 			patchFrameAncestors(response.Header, parent.String())
-		} else if frameBlocked(response.Header, parent) {
+		} else if request.Header.Get("Sec-Fetch-Site") != "same-origin" && frameBlocked(response.Header, parent) {
 			_ = response.Body.Close()
 			body := []byte(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Embedding blocked</title><main><h1>This site blocks embedding</h1><p>Open this page in Chrome or choose Interactive in the Browser toolbar.</p></main>`)

@@ -1,9 +1,12 @@
 package browser
 
 import (
+	"io"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -33,6 +36,44 @@ func TestFrameOverridesUseExactOrigins(t *testing.T) {
 		if err := relays.SetHTMLFrameOverrides(invalid); err == nil {
 			t.Errorf("accepted invalid frame override %q", invalid)
 		}
+	}
+}
+
+func TestFrameOverrideForLinksInsideHTMLIframe(t *testing.T) {
+	parent, _ := url.Parse("https://127.0.0.1:8444")
+	upstream, _ := url.Parse("https://vnexpress.net")
+	const relay = "https://127.0.0.1:50432"
+	const original = "script-src 'self'; frame-ancestors https://vnexpress.net"
+	for _, test := range []struct {
+		name, destination string
+		override          bool
+		want              string
+	}{
+		{"approved iframe link", "iframe", true, "script-src 'self'; frame-ancestors " + parent.String()},
+		{"unapproved iframe link", "iframe", false, original},
+		{"approved top-level link", "document", true, original},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, relay+"/kinh-doanh", nil)
+			req.Header.Set("Sec-Fetch-Site", "same-origin")
+			req.Header.Set("Sec-Fetch-Dest", test.destination)
+			response := &http.Response{
+				Request: req, StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader("<p>Article</p>")),
+				Header: http.Header{"Content-Type": {"text/html"}},
+			}
+			response.Header.Set("Content-Security-Policy", original)
+			response.Header.Set("X-Frame-Options", "SAMEORIGIN")
+			if err := interceptHTMLResponse(response, relay, parent, upstream, test.override, nil); err != nil {
+				t.Fatal(err)
+			}
+			defer response.Body.Close()
+			if got := response.Header.Get("Content-Security-Policy"); got != test.want {
+				t.Fatalf("content security policy = %q, want %q", got, test.want)
+			}
+			if response.Header.Get("X-Frame-Options") != "SAMEORIGIN" {
+				t.Fatal("legacy X-Frame-Options changed")
+			}
+		})
 	}
 }
 
