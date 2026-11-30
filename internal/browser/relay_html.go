@@ -3,7 +3,6 @@ package browser
 import (
 	"bytes"
 	_ "embed"
-	"encoding/json"
 	"io"
 	"mime"
 	"net/http"
@@ -30,16 +29,21 @@ func isDocumentRequest(r *http.Request) bool {
 	return strings.Contains(strings.ToLower(r.Header.Get("Accept")), "text/html")
 }
 
-func interceptHTMLResponse(response *http.Response, relayOrigin string, parent, upstream *url.URL, dependencies map[string]string) error {
+func interceptHTMLResponse(response *http.Response, relayOrigin string, parent, upstream *url.URL) error {
 	request := response.Request
 	if request == nil || request.Method == http.MethodHead ||
 		!isDocumentRequest(request) || response.StatusCode < 200 || response.StatusCode == http.StatusNoContent ||
 		(response.StatusCode >= 300 && response.StatusCode < 400) {
 		return nil
 	}
-	if request.Header.Get("Sec-Fetch-Dest") == "iframe" {
-		patchFrameAncestors(response.Header, parent.String())
-		response.Header.Del("X-Frame-Options")
+	if request.Header.Get("Sec-Fetch-Dest") == "iframe" && frameBlocked(response.Header, parent) {
+		_ = response.Body.Close()
+		body := []byte(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Embedding blocked</title><main><h1>This site blocks embedding</h1><p>Open this page in Chrome or choose Interactive in the Browser toolbar.</p></main>`)
+		response.Header = http.Header{"Content-Type": {"text/html; charset=utf-8"}, "Content-Security-Policy": {"default-src 'none'"}}
+		response.StatusCode, response.Status = http.StatusForbidden, "403 Forbidden"
+		setHTMLBody(response, body)
+		return nil
 	}
 
 	kind, params, err := mime.ParseMediaType(response.Header.Get("Content-Type"))
@@ -58,10 +62,7 @@ func interceptHTMLResponse(response *http.Response, relayOrigin string, parent, 
 		return nil
 	}
 	_ = response.Body.Close()
-	if len(dependencies) != 0 {
-		rewriteDependencyCSP(response.Header, dependencies)
-	}
-	setHTMLBody(response, interceptMarkup(raw, relayOrigin, parent.String(), upstream, dependencies))
+	setHTMLBody(response, interceptMarkup(raw, relayOrigin, parent.String(), upstream))
 	return nil
 }
 
@@ -80,34 +81,62 @@ func setHTMLBody(response *http.Response, body []byte) {
 	}
 }
 
-func patchFrameAncestors(headers http.Header, parent string) {
-	const name = "Content-Security-Policy"
-	values := headers.Values(name)
-	found := false
-	for i, value := range values {
-		policies := strings.Split(value, ",")
-		for j, policy := range policies {
-			directives := strings.Split(policy, ";")
-			for k, directive := range directives {
+// Only replace framing failures that can be established without changing an upstream policy.
+func frameBlocked(headers http.Header, parent *url.URL) bool {
+	hasAncestors := false
+	for _, header := range headers.Values("Content-Security-Policy") {
+		for policy := range strings.SplitSeq(header, ",") {
+			for directive := range strings.SplitSeq(policy, ";") {
 				fields := strings.Fields(directive)
-				if len(fields) > 0 && strings.EqualFold(fields[0], "frame-ancestors") {
-					leading := directive[:len(directive)-len(strings.TrimLeft(directive, " \t"))]
-					directives[k] = leading + "frame-ancestors " + parent
-					found = true
+				if len(fields) == 0 || !strings.EqualFold(fields[0], "frame-ancestors") {
+					continue
+				}
+				hasAncestors = true
+				possible := false
+				for _, source := range fields[1:] {
+					if couldFrame(source, parent) {
+						possible = true
+						break
+					}
+				}
+				if !possible {
+					return true
+				}
+				break
+			}
+		}
+	}
+	if !hasAncestors {
+		for _, header := range headers.Values("X-Frame-Options") {
+			for option := range strings.SplitSeq(header, ",") {
+				switch strings.ToUpper(strings.TrimSpace(option)) {
+				case "DENY", "SAMEORIGIN":
+					return true
 				}
 			}
-			policies[j] = strings.Join(directives, ";")
 		}
-		values[i] = strings.Join(policies, ",")
 	}
-	if !found {
-		headers.Add(name, "frame-ancestors "+parent)
+	return false
+}
+
+func couldFrame(source string, parent *url.URL) bool {
+	switch strings.ToLower(source) {
+	case "'none'", "'self'":
+		return false
 	}
+	u, err := url.Parse(source)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.User != nil {
+		return true
+	}
+	expected := strings.ToLower(parent.Hostname())
+	host := strings.ToLower(u.Hostname())
+	return host == "*" || host == expected ||
+		(strings.HasPrefix(host, "*.") && strings.HasSuffix(expected, host[1:]))
 }
 
 var srcsetURLs = regexp.MustCompile(`(^|,\s*)((?:https?:)?//[^\s,]+)`)
 
-func interceptMarkup(source []byte, relayOrigin, parent string, upstream *url.URL, dependencies map[string]string) []byte {
+func interceptMarkup(source []byte, relayOrigin, parent string, upstream *url.URL) []byte {
 	z := html.NewTokenizer(bytes.NewReader(source))
 	z.SetMaxBuf(maxRelayHTML)
 	var body bytes.Buffer
@@ -145,26 +174,15 @@ func interceptMarkup(source []byte, relayOrigin, parent string, upstream *url.UR
 			for i := range token.Attr {
 				attr := &token.Attr[i]
 				mapped := attr.Val
-				targets := dependencies
-				switch token.Data {
-				case "a", "form", "button", "iframe", "frame", "object", "embed", "base":
-					targets = nil
-				}
 				switch attr.Key {
 				case "src", "href", "action", "formaction", "poster", "data-src":
-					mapped = relayAttribute(attr.Val, relayOrigin, upstream, targets)
+					mapped = relayAttribute(attr.Val, relayOrigin, upstream)
 				case "srcset", "data-srcset":
 					if !strings.Contains(strings.ToLower(attr.Val), "data:") {
 						mapped = srcsetURLs.ReplaceAllStringFunc(attr.Val, func(match string) string {
 							fields := srcsetURLs.FindStringSubmatch(match)
-							return fields[1] + relayAttribute(fields[2], relayOrigin, upstream, targets)
+							return fields[1] + relayAttribute(fields[2], relayOrigin, upstream)
 						})
-					}
-				case "content":
-					if metaPolicy && len(dependencies) != 0 {
-						policy := http.Header{"Content-Security-Policy": {attr.Val}}
-						rewriteDependencyCSP(policy, dependencies)
-						mapped = policy.Get("Content-Security-Policy")
 					}
 				}
 				if mapped != attr.Val {
@@ -184,10 +202,8 @@ func interceptMarkup(source []byte, relayOrigin, parent string, upstream *url.UR
 		}
 		body.WriteString(raw)
 	}
-	targets, _ := json.Marshal(dependencies)
 	script := `<script src="` + html.EscapeString(relayOrigin+interceptorPath) + `" data-upstream="` +
-		html.EscapeString(upstream.String()) + `" data-parent="` + html.EscapeString(parent) +
-		`" data-dependencies="` + html.EscapeString(string(targets)) + `"></script>`
+		html.EscapeString(upstream.String()) + `" data-parent="` + html.EscapeString(parent) + `"></script>`
 	var output bytes.Buffer
 	output.Grow(body.Len() + len(script))
 	output.Write(body.Bytes()[:insertion])
@@ -196,7 +212,7 @@ func interceptMarkup(source []byte, relayOrigin, parent string, upstream *url.UR
 	return output.Bytes()
 }
 
-func relayAttribute(value, relayOrigin string, upstream *url.URL, dependencies map[string]string) string {
+func relayAttribute(value, relayOrigin string, upstream *url.URL) string {
 	ref, err := url.Parse(strings.TrimSpace(value))
 	if err != nil || ref.Host == "" || ref.User != nil {
 		return value
@@ -205,9 +221,6 @@ func relayAttribute(value, relayOrigin string, upstream *url.URL, dependencies m
 	key := frameOriginKey(target)
 	if key == frameOriginKey(upstream) {
 		return relayOrigin + requestPath(target)
-	}
-	if mapped := dependencies[key]; mapped != "" {
-		return mapped + requestPath(target)
 	}
 	return value
 }

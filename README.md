@@ -48,9 +48,9 @@ The relay stores HTTP cookies on the server, keeps them separate by upstream sit
 
 Video uses VP8 on a separate QUIC stream from keyboard and pointer input. Install FFmpeg with the `libvpx` encoder on the Linux server for video. Chrome decodes VP8 with WebCodecs. Osota uses image streaming when either side lacks video support.
 
-Choose **HTML** to frame the original page on a separate relay origin. Osota rewrites absolute same-origin links and assets and intercepts same-origin Fetch, XHR, WebSocket, and EventSource requests. For iframe responses, the relay removes `X-Frame-Options` and sets `frame-ancestors` to the Osota desktop origin. This applies to all sites in HTML mode. Other upstream restrictions, such as script policies, still apply.
+Choose **HTML** to frame the original page on a separate relay origin. Osota rewrites absolute same-origin links and assets and intercepts same-origin Fetch, XHR, WebSocket, and EventSource requests. The site’s framing and script policies apply.
 
-Set `OSOTA_HTML_PROXY_DEPENDENCIES` to route approved API and asset origins through the server in **HTML** mode. For example, `{"http://localhost:3000":["http://localhost:8080","https://assets.example.com"]}` associates the site on port 3000 with its API and assets. Each dependency gets a separate relay origin. The proxy translates the browser origin back to the original app origin for CORS and honors the upstream's response. HTML mode restricts connections and subresource loads to those relays. It rewrites common HTML asset URLs and Fetch, XMLHttpRequest, WebSocket, EventSource, and beacon URLs for those origins.
+In **HTML** mode, Chrome loads cross-origin resources such as images, stylesheets and APIs directly. The site's Content Security Policy and standard browser CORS rules apply. Same-origin requests use the Osota relay and the server's DNS.
 
 HTML links to the current site use its relay, including links that ask for a new tab. HTTPS redirects between a domain and its `www` name follow automatically. Other cross-origin redirects offer a Continue button without a second confirmation. Ordinary cross-origin links still ask before opening through the server. If a site returns an HTML error with HTTP 400 to the iframe, Osota offers the server-rendered view instead. Nested frames are limited to the current site's relay.
 

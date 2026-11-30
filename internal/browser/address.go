@@ -47,20 +47,6 @@ func address(value string) (string, error) {
 	return u.String(), nil
 }
 
-func exactOrigin(value string) (*url.URL, error) {
-	origin, err := url.Parse(strings.TrimSpace(value))
-	if err != nil || (origin.Scheme != "https" && origin.Scheme != "http") ||
-		origin.Hostname() == "" || strings.Contains(origin.Hostname(), "*") || origin.User != nil ||
-		(origin.Path != "" && origin.Path != "/") || origin.ForceQuery || origin.RawQuery != "" || origin.Fragment != "" {
-		return nil, errors.New("expected an exact HTTP or HTTPS origin")
-	}
-	port, err := strconv.ParseUint(originPort(origin), 10, 16)
-	if err != nil || port == 0 {
-		return nil, errors.New("invalid origin port")
-	}
-	return &url.URL{Scheme: origin.Scheme, Host: origin.Host}, nil
-}
-
 func frameOriginKey(origin *url.URL) string {
 	return origin.Scheme + "://" + net.JoinHostPort(strings.ToLower(origin.Hostname()), originPort(origin))
 }
