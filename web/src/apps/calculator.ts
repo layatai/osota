@@ -1,4 +1,5 @@
-import { element, type AppContext, type AppInstance } from '../shared'
+import { type AppContext, type AppInstance } from '../shared'
+import { Button, LazyVGrid, mount as mountView, state, Text, VStack } from '../ui'
 
 type Operator = '+' | '−' | '×' | '÷'
 
@@ -76,40 +77,42 @@ const keyNames: Record<string, string> = { AC: 'Clear', '±': 'Change sign', '%'
 const keyboardKeys: Record<string, string> = { Escape: 'AC', Backspace: '⌫', Enter: '=', '*': '×', '/': '÷', '-': '−' }
 
 export function mount(host: HTMLElement, _context: AppContext): AppInstance {
-  const app = element('div', 'os-surface os-calculator')
-  app.tabIndex = 0
-  app.setAttribute('aria-label', 'Calculator keypad')
-  const readout = element('div', 'os-calc-readout')
-  const pending = element('div', 'os-calc-pending')
-  const display = element('output', 'os-calc-display', '0')
-  display.setAttribute('aria-label', 'Calculator result')
-  readout.append(pending, display)
-  const keypad = element('div', 'os-calc-keys')
   const calculation = new Calculation()
+  const value = state(calculation.value)
+  const pending = state(calculation.pending)
   function press(key: string) {
     calculation.press(key)
-    display.textContent = calculation.value
-    pending.textContent = calculation.pending
+    value.value = calculation.value
+    pending.value = calculation.pending
   }
-  for (const key of keys) {
-    const button = element('button', 'os-calc-key', key)
-    button.type = 'button'
-    button.setAttribute('aria-label', keyNames[key] ?? key)
-    button.classList.toggle('os-calc-op', isOperator(key) || key === '=')
-    button.classList.toggle('os-calc-fn', key === 'AC' || key === '±' || key === '%')
-    button.classList.toggle('os-calc-zero', key === '0')
-    button.addEventListener('click', () => press(key))
-    keypad.append(button)
-  }
-  app.append(readout, keypad)
-  app.addEventListener('keydown', event => {
-    if (event.metaKey || event.altKey || event.ctrlKey || (event.key === 'Enter' && event.target instanceof HTMLButtonElement)) return
-    const mapped = keyboardKeys[event.key] ?? event.key
-    if (!keys.includes(mapped) && mapped !== '⌫') return
-    event.preventDefault()
-    event.stopPropagation()
-    press(mapped)
-  })
-  host.append(app)
-  return { activate() { if (!host.contains(document.activeElement)) app.focus() } }
+
+  const view = VStack({ spacing: 8 },
+    VStack({ alignment: 'trailing', spacing: 0 },
+      Text(() => pending.value).className('os-calc-pending'),
+      Text(() => value.value)
+        .className('os-calc-display')
+        .accessibilityLabel('Calculator result')
+        .accessibilityAddTraits('updatesFrequently'),
+    ).frame({ maxWidth: Infinity, maxHeight: Infinity }).className('os-calc-readout'),
+    LazyVGrid({ columns: 4, spacing: 4 },
+      ...keys.map(key => Button(key, () => press(key))
+        .buttonStyle('plain')
+        .accessibilityLabel(keyNames[key] ?? key)
+        .gridCellColumns(key === '0' ? 2 : 1)
+        .className('os-calc-key' + (isOperator(key) || key === '=' ? ' os-calc-op' : key === 'AC' || key === '±' || key === '%' ? ' os-calc-fn' : ''))),
+    ).className('os-calc-keys'),
+  )
+    .className('os-surface os-calculator')
+    .focusable()
+    .accessibilityLabel('Calculator keypad')
+    .onKeyPress(({ key, event }) => {
+      if (event.metaKey || event.altKey || event.ctrlKey || (key === 'Enter' && event.target instanceof HTMLButtonElement)) return 'ignored'
+      const mapped = keyboardKeys[key] ?? key
+      if (!keys.includes(mapped) && mapped !== '⌫') return 'ignored'
+      press(mapped)
+      return 'handled'
+    })
+
+  const { element, dispose } = mountView(host, view)
+  return { activate() { if (!host.contains(document.activeElement)) element.focus() }, dispose }
 }
