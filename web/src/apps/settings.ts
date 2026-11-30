@@ -50,11 +50,11 @@ export function mount(host: HTMLElement, _context: AppContext): AppInstance {
   const now = state(new Date())
 
   const setDesktop = (change: Partial<DesktopSettings>) => {
-    desktop.value = { ...desktop.value, ...change }
+    desktop.value = { ...loadDesktopSettings(), ...change }
     saveDesktopSettings(desktop.value)
   }
   const setCalendar = (change: Partial<CalendarSettings>) => {
-    calendar.value = { ...calendar.value, ...change }
+    calendar.value = { ...loadCalendarSettings(), ...change }
     saveCalendarSettings(calendar.value)
   }
   const bind = <T>(get: () => T, set: (value: T) => void) => ({ get, set })

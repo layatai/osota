@@ -40,8 +40,9 @@ function show(anchor: HTMLElement) {
   const clockPattern = state(settings.value.clockPattern)
   let repeat = ''
 
+  // Merge onto the stored settings, not this popover's copy, so changes made in Settings survive.
   const update = (change: Partial<CalendarSettings>) => {
-    settings.value = { ...settings.value, ...change }
+    settings.value = { ...loadSettings(), ...change }
     saveSettings(settings.value)
   }
   const eventsOn = (key: string) => events.value
@@ -301,8 +302,11 @@ function show(anchor: HTMLElement) {
     if (!pinned.value && !root.contains(target) && !anchor.contains(target) && !(target as Element).closest?.('.context-menu')) close()
   }
   const midnight = window.setInterval(() => { const now = dayKey(new Date()); if (now !== today.value) today.value = now }, 60_000)
+  const syncSettings = () => { settings.value = loadSettings() }
+  window.addEventListener('osota-calendar-settings', syncSettings)
   document.addEventListener('pointerdown', outside, true)
   function close() {
+    window.removeEventListener('osota-calendar-settings', syncSettings)
     document.removeEventListener('pointerdown', outside, true)
     window.clearInterval(midnight)
     mounted.dispose()
