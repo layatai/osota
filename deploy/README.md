@@ -60,3 +60,11 @@ The Chrome check types sample keystrokes and two probe commands into the shared 
 - In Chrome over Tailscale, verified rename, copy, and move for both files and folders across Home and Workspace. Verified right-click and keyboard context menus in Files, on the desktop, on window titles, and in the dock.
 - The first browser run canceled a pending copy at the locator deadline. The successful run waited for the HTTP/3 transfer response before checking the rows, then verified file contents and paths directly on dellom. The run removed both temporary test folders.
 - Confirmed both services active with zero restarts after the upgrade.
+
+## Host Terminal migration on 2026-11-30
+
+- Published and installed v0.4.0 from `cd4c65b` with the explicit host Terminal migration. The previous workspace shell was idle. The release binary and separate host Terminal relay were verified. Home configuration, Workspace files, and Notes retained their original storage. The previous release and container image were retained for rollback.
+- Verified a native Bash in Chrome over Tailscale as `tai` on `dellom` in `/home/tai`. Read-only Docker access worked and the Codex installer URL returned HTTP 200 using host curl. The relay runs as UID 1000 with the account’s existing groups and privilege policy.
+- Edited a temporary host file with Terminal and Text Editor. Verified drag-and-drop moves for the file and a folder over HTTP/3, compared their actual host contents, and cleaned up the synthetic items. An earlier mouse probe selected a different file and exited before saving. The passing check verified the exact path before editing.
+- Verified the same running shell PID and a command’s retained output after a browser disconnect and desktop-service restart. Both services were active with zero automatic restarts afterward.
+- Re-ran the baseline Chrome gates over Tailscale. The slowest of five cold loads was 142.4 ms. Drag and resize p95 were both 16.7 ms. Terminal echo p95 was 47.7 ms over 50 keystrokes. Chrome used HTTP/3 for Files and WebTransport for Terminal.
