@@ -38,30 +38,19 @@ func TestInterceptMarkupPreservesUpstreamResourcesAndPolicyOrder(t *testing.T) {
 	}
 }
 
-func TestFramePolicyRecognizesExplicitDenials(t *testing.T) {
-	parent, _ := url.Parse("https://osota.example:8443")
-	for _, test := range []struct {
-		name, csp, xfo string
-		blocked        bool
-	}{
-		{"legacy", "", "SAMEORIGIN", true},
-		{"none", "frame-ancestors 'none'; default-src 'self'", "", true},
-		{"different site", "frame-ancestors https://*.vnexpress.net https://vnexpress.net", "SAMEORIGIN", true},
-		{"explicit opt-in", "frame-ancestors https://osota.example:8443", "DENY", false},
-		{"unknown form", "frame-ancestors *.example", "", false},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			headers := http.Header{}
-			if test.csp != "" {
-				headers.Set("Content-Security-Policy", test.csp)
-			}
-			if test.xfo != "" {
-				headers.Set("X-Frame-Options", test.xfo)
-			}
-			if got := frameBlocked(headers, parent); got != test.blocked {
-				t.Fatalf("frameBlocked = %t, want %t", got, test.blocked)
-			}
-		})
+func TestPatchFrameAncestorsPreservesOtherDirectives(t *testing.T) {
+	const parent = "https://127.0.0.1:8444"
+	headers := http.Header{"Content-Security-Policy": {
+		"default-src 'self'; frame-ancestors 'none'; script-src https:, img-src data:; FRAME-ANCESTORS https://example.com",
+		"object-src 'none'; frame-src https:",
+	}}
+	patchFrameAncestors(headers, parent)
+	want := []string{
+		"default-src 'self'; frame-ancestors " + parent + "; script-src https:, img-src data:; frame-ancestors " + parent,
+		"object-src 'none'; frame-src https:",
+	}
+	if got := headers.Values("Content-Security-Policy"); !slices.Equal(got, want) {
+		t.Fatalf("patched CSP = %v, want %v", got, want)
 	}
 }
 
@@ -74,7 +63,7 @@ func TestHTMLFetchFragmentsAreNotInterceptedAsDocuments(t *testing.T) {
 	}
 }
 
-func TestHTMLRelayInterceptsDocumentsAndRespectsFraming(t *testing.T) {
+func TestHTMLRelayInterceptsDocumentsAndPatchesFraming(t *testing.T) {
 	parent, _ := url.Parse("https://127.0.0.1:8443")
 	const asset = "https://cdn.example.com/lead.png"
 	policy := "default-src 'self'; img-src https://cdn.example.com; connect-src https://api.example.com; frame-ancestors " + parent.String()
@@ -178,14 +167,15 @@ func TestHTMLRelayInterceptsDocumentsAndRespectsFraming(t *testing.T) {
 		topRedirect.Header.Get("Location") != "https://www.example.test/article?x=1&y=2" {
 		t.Fatalf("top-level redirect changed: %d %v", topRedirect.StatusCode, topRedirect.Header)
 	}
-	for _, test := range []struct{ path, site string }{
-		{"/denied", "same-origin"},
-		{"/legacy", "same-site"},
+	for _, test := range []struct{ path, site, csp string }{
+		{"/denied", "same-origin", "default-src 'self'; frame-ancestors " + parent.String()},
+		{"/legacy", "same-site", "frame-ancestors " + parent.String()},
 	} {
 		framed, body := get(origin.String()+test.path, "iframe", test.site)
-		if framed.StatusCode != http.StatusForbidden || !strings.Contains(body, "This site blocks embedding") ||
-			strings.Contains(body, "Upstream page") {
-			t.Fatalf("%s: upstream frame denial was not respected: %d %s", test.path, framed.StatusCode, body)
+		if framed.StatusCode != http.StatusOK || len(framed.Header.Values("X-Frame-Options")) != 0 ||
+			!slices.Contains(framed.Header.Values("Content-Security-Policy"), test.csp) ||
+			!strings.Contains(body, "Upstream page") || !strings.Contains(body, interceptorPath) {
+			t.Fatalf("%s: iframe framing policy was not patched: %s %v %s", test.path, framed.Status, framed.Header, body)
 		}
 	}
 	top, body := get(origin.String()+"/denied", "document", "none")

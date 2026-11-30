@@ -36,14 +36,9 @@ func interceptHTMLResponse(response *http.Response, relayOrigin string, parent, 
 		(response.StatusCode >= 300 && response.StatusCode < 400) {
 		return nil
 	}
-	if request.Header.Get("Sec-Fetch-Dest") == "iframe" && frameBlocked(response.Header, parent) {
-		_ = response.Body.Close()
-		body := []byte(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Embedding blocked</title><main><h1>This site blocks embedding</h1><p>Open this page in Chrome or choose Interactive in the Browser toolbar.</p></main>`)
-		response.Header = http.Header{"Content-Type": {"text/html; charset=utf-8"}, "Content-Security-Policy": {"default-src 'none'"}}
-		response.StatusCode, response.Status = http.StatusForbidden, "403 Forbidden"
-		setHTMLBody(response, body)
-		return nil
+	if request.Header.Get("Sec-Fetch-Dest") == "iframe" {
+		patchFrameAncestors(response.Header, parent.String())
+		response.Header.Del("X-Frame-Options")
 	}
 
 	kind, params, err := mime.ParseMediaType(response.Header.Get("Content-Type"))
@@ -81,57 +76,29 @@ func setHTMLBody(response *http.Response, body []byte) {
 	}
 }
 
-// Only replace framing failures that can be established without changing an upstream policy.
-func frameBlocked(headers http.Header, parent *url.URL) bool {
-	hasAncestors := false
-	for _, header := range headers.Values("Content-Security-Policy") {
-		for policy := range strings.SplitSeq(header, ",") {
-			for directive := range strings.SplitSeq(policy, ";") {
+func patchFrameAncestors(headers http.Header, parent string) {
+	const name = "Content-Security-Policy"
+	values := headers.Values(name)
+	found := false
+	for i, value := range values {
+		policies := strings.Split(value, ",")
+		for j, policy := range policies {
+			directives := strings.Split(policy, ";")
+			for k, directive := range directives {
 				fields := strings.Fields(directive)
-				if len(fields) == 0 || !strings.EqualFold(fields[0], "frame-ancestors") {
-					continue
-				}
-				hasAncestors = true
-				possible := false
-				for _, source := range fields[1:] {
-					if couldFrame(source, parent) {
-						possible = true
-						break
-					}
-				}
-				if !possible {
-					return true
-				}
-				break
-			}
-		}
-	}
-	if !hasAncestors {
-		for _, header := range headers.Values("X-Frame-Options") {
-			for option := range strings.SplitSeq(header, ",") {
-				switch strings.ToUpper(strings.TrimSpace(option)) {
-				case "DENY", "SAMEORIGIN":
-					return true
+				if len(fields) > 0 && strings.EqualFold(fields[0], "frame-ancestors") {
+					leading := directive[:len(directive)-len(strings.TrimLeft(directive, " \t"))]
+					directives[k] = leading + "frame-ancestors " + parent
+					found = true
 				}
 			}
+			policies[j] = strings.Join(directives, ";")
 		}
+		values[i] = strings.Join(policies, ",")
 	}
-	return false
-}
-
-func couldFrame(source string, parent *url.URL) bool {
-	switch strings.ToLower(source) {
-	case "'none'", "'self'":
-		return false
+	if !found {
+		headers.Add(name, "frame-ancestors "+parent)
 	}
-	u, err := url.Parse(source)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.User != nil {
-		return true
-	}
-	expected := strings.ToLower(parent.Hostname())
-	host := strings.ToLower(u.Hostname())
-	return host == "*" || host == expected ||
-		(strings.HasPrefix(host, "*.") && strings.HasSuffix(expected, host[1:]))
 }
 
 var srcsetURLs = regexp.MustCompile(`(^|,\s*)((?:https?:)?//[^\s,]+)`)

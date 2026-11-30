@@ -48,7 +48,7 @@ The relay stores HTTP cookies on the server, keeps them separate by upstream sit
 
 Video uses VP8 on a separate QUIC stream from keyboard and pointer input. Install FFmpeg with the `libvpx` encoder on the Linux server for video. Chrome decodes VP8 with WebCodecs. Osota uses image streaming when either side lacks video support.
 
-Choose **HTML** to frame the original page on a separate relay origin. Osota rewrites absolute same-origin links and assets and intercepts same-origin Fetch, XHR, WebSocket, and EventSource requests. The site’s framing and script policies apply.
+Choose **HTML** to frame the original page on a separate relay origin. Osota rewrites absolute same-origin links and assets and intercepts same-origin Fetch, XHR, WebSocket, and EventSource requests. For iframe responses, the relay removes `X-Frame-Options` and sets `frame-ancestors` to the Osota desktop origin. Other upstream policies, such as script restrictions, still apply.
 
 In **HTML** mode, Chrome loads cross-origin resources such as images, stylesheets and APIs directly. The site's Content Security Policy and standard browser CORS rules apply. Same-origin requests use the Osota relay and the server's DNS.
 
