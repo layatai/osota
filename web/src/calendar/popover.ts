@@ -100,10 +100,12 @@ function show(anchor: HTMLElement) {
     const minutes = Math.min(23 * 60 + 59, h! * 60 + m! + 60)
     return `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`
   }
+  const canAdd = () => !!draft.title.value.trim() && !!draft.date.value && (draft.allDay.value || !!draft.start.value)
   function addEvent() {
     const title = draft.title.value.trim()
-    if (!title || !draft.date.value) return
-    if (!draft.allDay.value && draft.end.value <= draft.start.value) draft.end.value = hourAfter(draft.start.value)
+    if (!canAdd()) return
+    // A timed event needs a start; a missing or earlier end becomes an hour after it.
+    if (!draft.allDay.value && (!draft.end.value || draft.end.value <= draft.start.value)) draft.end.value = hourAfter(draft.start.value)
     const event: CalendarEvent = {
       id: crypto.randomUUID(), title, date: draft.date.value, allDay: draft.allDay.value,
       start: draft.allDay.value ? '' : draft.start.value, end: draft.allDay.value ? '' : draft.end.value, location: draft.location.value.trim(),
@@ -249,7 +251,7 @@ function show(anchor: HTMLElement) {
       DatePicker('Starts', { get: () => draft.start.value, set: start => {
         // Like Calendar: moving the start keeps the end after it.
         draft.start.value = start
-        if (draft.end.value <= start) draft.end.value = hourAfter(start)
+        if (start && draft.end.value <= start) draft.end.value = hourAfter(start)
       } }, { displayedComponents: 'hourAndMinute' }),
       Text('to').foregroundStyle(Color.secondary),
       DatePicker('Ends', draft.end.binding, { displayedComponents: 'hourAndMinute' }),
@@ -258,7 +260,7 @@ function show(anchor: HTMLElement) {
     HStack({ spacing: 8 },
       Spacer(),
       Button('Cancel', () => { adding.value = false }, { role: 'cancel' }),
-      Button('Add Event', addEvent).buttonStyle('borderedProminent').disabled(() => !draft.title.value.trim() || !draft.date.value),
+      Button('Add Event', addEvent).buttonStyle('borderedProminent').disabled(() => !canAdd()),
     ).frame({ maxWidth: Infinity }),
   ).padding(16)
 
