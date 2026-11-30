@@ -156,6 +156,9 @@ func serve(ctx context.Context, args []string) error {
 	registerAPI(mux, locations, notes)
 	relays := browser.NewRelays(addr, origin, tlsConfig, authorise)
 	defer relays.Close()
+	if err := relays.SetHTMLFrameOverrides(os.Getenv("OSOTA_HTML_FRAME_OVERRIDES")); err != nil {
+		return err
+	}
 	registerBrowser(mux, relays, wt)
 	if cfg.dev {
 		digest := sha256.Sum256(certificate.Certificate[0])

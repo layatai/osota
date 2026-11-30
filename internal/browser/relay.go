@@ -42,14 +42,15 @@ type relay struct {
 }
 
 type Relays struct {
-	bind      netip.AddrPort
-	origin    *url.URL
-	tls       *tls.Config
-	authorise func(*http.Request, string) bool
-	resolve   func(context.Context, string) ([]netip.Addr, error)
-	mu        sync.Mutex
-	routes    map[string]*relay
-	closed    bool
+	bind           netip.AddrPort
+	origin         *url.URL
+	tls            *tls.Config
+	authorise      func(*http.Request, string) bool
+	resolve        func(context.Context, string) ([]netip.Addr, error)
+	mu             sync.Mutex
+	routes         map[string]*relay
+	frameOverrides map[string]bool
+	closed         bool
 }
 
 func NewRelays(bind netip.AddrPort, origin *url.URL, config *tls.Config, authorise func(*http.Request, string) bool) *Relays {
@@ -197,6 +198,7 @@ func (m *Relays) proxy(route *relay, target *url.URL, intercept bool) *httputil.
 	transport.DialContext = m.dial
 	transport.ResponseHeaderTimeout = 15 * time.Second
 	route.transport = transport
+	overrideFrame := m.frameOverrides[frameOriginKey(target)]
 	return &httputil.ReverseProxy{
 		Transport: transport,
 		Rewrite: func(r *httputil.ProxyRequest) {
@@ -225,7 +227,7 @@ func (m *Relays) proxy(route *relay, target *url.URL, intercept bool) *httputil.
 				r.Header.Set("Location", route.origin+requestPath(location))
 			}
 			if intercept {
-				return interceptHTMLResponse(r, route.origin, m.origin, target)
+				return interceptHTMLResponse(r, route.origin, m.origin, target, overrideFrame)
 			}
 			return nil
 		},

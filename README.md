@@ -48,6 +48,8 @@ Interactive uses VP8 video on a separate QUIC stream from keyboard and pointer i
 
 Choose **HTML** to frame the original page on a separate relay origin. Osota rewrites absolute same-origin links and assets and intercepts same-origin Fetch, XHR, WebSocket, and EventSource requests. The site's script and framing policies still apply. If you control the site, allow your Osota origin in its `frame-ancestors` policy and allow same-origin scripts for the interceptor. **Interactive** and **Open in Chrome** remain available for sites that prohibit embedding.
 
+For a site you explicitly want to frame, set `OSOTA_HTML_FRAME_OVERRIDES` to a comma-separated list of exact upstream origins, such as `https://vnexpress.net`. For those origins in HTML mode, the relay sets `frame-ancestors` to the Osota desktop origin and preserves the other CSP directives. Wildcards are unsupported.
+
 **Settings → Network** shows the server's hostname, addresses, nameservers, and DNS search domains. It also shows per-interface DNS where systemd-resolved reports it.
 
 ## Build

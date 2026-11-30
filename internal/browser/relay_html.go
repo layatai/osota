@@ -29,22 +29,25 @@ func isDocumentRequest(r *http.Request) bool {
 	return strings.Contains(strings.ToLower(r.Header.Get("Accept")), "text/html")
 }
 
-func interceptHTMLResponse(response *http.Response, relayOrigin string, parent, upstream *url.URL) error {
+func interceptHTMLResponse(response *http.Response, relayOrigin string, parent, upstream *url.URL, overrideFrame bool) error {
 	request := response.Request
 	if request == nil || request.Method == http.MethodHead ||
 		!isDocumentRequest(request) || response.StatusCode < 200 || response.StatusCode == http.StatusNoContent ||
 		(response.StatusCode >= 300 && response.StatusCode < 400) {
 		return nil
 	}
-	if request.Header.Get("Sec-Fetch-Dest") == "iframe" &&
-		request.Header.Get("Sec-Fetch-Site") != "same-origin" && frameBlocked(response.Header, parent) {
-		_ = response.Body.Close()
-		body := []byte(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+	if request.Header.Get("Sec-Fetch-Dest") == "iframe" && request.Header.Get("Sec-Fetch-Site") != "same-origin" {
+		if overrideFrame {
+			patchFrameAncestors(response.Header, parent.String())
+		} else if frameBlocked(response.Header, parent) {
+			_ = response.Body.Close()
+			body := []byte(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Embedding blocked</title><main><h1>This site blocks embedding</h1><p>Open this page in Chrome or choose Interactive in the Browser toolbar.</p></main>`)
-		response.Header = http.Header{"Content-Type": {"text/html; charset=utf-8"}, "Content-Security-Policy": {"default-src 'none'"}}
-		response.StatusCode, response.Status = http.StatusForbidden, "403 Forbidden"
-		setHTMLBody(response, body)
-		return nil
+			response.Header = http.Header{"Content-Type": {"text/html; charset=utf-8"}, "Content-Security-Policy": {"default-src 'none'"}}
+			response.StatusCode, response.Status = http.StatusForbidden, "403 Forbidden"
+			setHTMLBody(response, body)
+			return nil
+		}
 	}
 
 	kind, params, err := mime.ParseMediaType(response.Header.Get("Content-Type"))
