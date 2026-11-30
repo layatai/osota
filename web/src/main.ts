@@ -3,6 +3,7 @@ import "./style.css";
 import "./apps.css";
 import "./ui/ui.css";
 import { appIcon } from "./icons";
+import { formatPattern, loadSettings } from "./calendar/format";
 import { terminalFont, type AppContext, type AppInstance, type AppName, type Command, type CommandMenu, type Shortcut } from "./shared";
 
 // Sizes from docs/ui-sizing-spacing.md. Terminal's default is replaced by terminalSize().
@@ -653,17 +654,26 @@ bindContextMenu(desktop, "Desktop", (clicked) =>
     names.map((app) => ({ label: `Open ${apps[app].label}`, action: () => void openApp(app) })),
 );
 
+// Menu bar date tile and clock (Itsycal-style pattern); the calendar itself loads on first click.
 const clock = document.querySelector<HTMLTimeElement>("#desktop-clock")!;
-const clockFormat = new Intl.DateTimeFormat("en", {
-  weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit",
-});
+const calendarDay = document.querySelector<HTMLElement>("#calendar-day")!;
+const calendarButton = document.querySelector<HTMLButtonElement>("#calendar-button")!;
+let clockPattern = loadSettings().clockPattern;
 function updateClock() {
   const now = new Date();
   clock.dateTime = now.toISOString();
-  clock.textContent = clockFormat.format(now).replace(/, /g, "  ");
+  clock.textContent = formatPattern(clockPattern, now);
+  calendarDay.textContent = String(now.getDate());
+  calendarButton.setAttribute("aria-label", `Calendar, ${now.toLocaleDateString(undefined, { dateStyle: "full" })}`);
 }
 updateClock();
-setInterval(updateClock, 15_000);
+// Tick on the minute boundary so the clock never lags.
+setTimeout(() => { updateClock(); setInterval(updateClock, 60_000); }, 60_000 - (Date.now() % 60_000) + 50);
+window.addEventListener("osota-calendar-settings", () => { clockPattern = loadSettings().clockPattern; updateClock(); });
+calendarButton.addEventListener("click", () => {
+  closeMenus();
+  void import("./calendar/popover").then(({ toggleCalendar }) => toggleCalendar(calendarButton));
+});
 
 new ResizeObserver(([entry]) => {
   view = { width: entry.contentRect.width, height: entry.contentRect.height };
