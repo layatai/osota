@@ -516,3 +516,13 @@
 .os-surface .ui-button.settings-wallpaper[aria-pressed="true"] { outline: 2px solid var(--accent); outline-offset: 2px; }
 .settings-presets { flex-wrap: wrap; }
 .settings-presets .ui-button { white-space: nowrap; }
+.network-detail { white-space: pre-wrap; overflow-wrap: anywhere; }
+.browser-app { display: flex; flex-direction: column; height: 100%; min-height: 0; background: var(--paper); }
+.browser-toolbar { padding: var(--space-2); border-bottom: 1px solid var(--line); }
+.browser-toolbar button { white-space: nowrap; flex: none; }
+.browser-actions { flex-wrap: wrap; padding: 0 var(--space-2) var(--space-2); }
+.browser-status { margin: 0 var(--space-2) var(--space-2); }
+.browser-viewport { display: grid; flex: 1 1 0; min-height: 0; min-width: 0; background: #fff; overflow: hidden; }
+.browser-viewport > * { grid-area: 1 / 1; width: 100%; height: 100%; min-width: 0; min-height: 0; border: 0; }
+.browser-frame { display: block; object-fit: contain; user-select: none; background: #f0f2ec; }
+.browser-frame:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }

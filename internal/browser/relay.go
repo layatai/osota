@@ -1,0 +1,268 @@
+package browser
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/tls"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"net/http/cookiejar"
+	"net/http/httputil"
+	"net/netip"
+	"net/url"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"golang.org/x/net/publicsuffix"
+)
+
+const (
+	maxRoutes = 16
+	startPath = "/.osota-browser/start"
+)
+
+type Route struct {
+	Address string `json:"address"`
+	URL     string `json:"url"`
+}
+
+type relay struct {
+	server    *http.Server
+	transport *http.Transport
+	origin    string
+	port      uint16
+	lastUsed  time.Time
+	start     string
+	started   bool
+}
+
+type Relays struct {
+	bind      netip.AddrPort
+	origin    *url.URL
+	tls       *tls.Config
+	authorise func(*http.Request, string) bool
+	resolve   func(context.Context, string) ([]netip.Addr, error)
+	mu        sync.Mutex
+	routes    map[string]*relay
+	closed    bool
+}
+
+func NewRelays(bind netip.AddrPort, origin *url.URL, config *tls.Config, authorise func(*http.Request, string) bool) *Relays {
+	return &Relays{
+		bind: bind, origin: origin, tls: config, authorise: authorise, resolve: serverAddresses,
+		routes: make(map[string]*relay),
+	}
+}
+
+var ErrRelayUnavailable = errors.New("Could not open a Browser relay on the server")
+
+func (m *Relays) Open(value string) (Route, error) {
+	normalized, err := address(value)
+	if err != nil {
+		return Route{}, err
+	}
+	target, _ := url.Parse(normalized)
+	key := target.Scheme + "://" + target.Host
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.closed {
+		return Route{}, ErrRelayUnavailable
+	}
+	now := time.Now()
+	for key, route := range m.routes {
+		if now.Sub(route.lastUsed) > 15*time.Minute {
+			_ = route.server.Close()
+			route.transport.CloseIdleConnections()
+			delete(m.routes, key)
+		}
+	}
+	route := m.routes[key]
+	if route == nil {
+		if len(m.routes) >= maxRoutes {
+			return Route{}, errors.New("Too many Browser sites are open. Try again after an idle site expires.")
+		}
+		route, err = m.listen(target)
+		if err != nil {
+			return Route{}, fmt.Errorf("%w: %v", ErrRelayUnavailable, err)
+		}
+		m.routes[key] = route
+	}
+	route.lastUsed = now
+	path := requestPath(target)
+	destination := route.origin + path
+	initial := destination
+	if !route.started {
+		query := url.Values{"key": {route.start}, "path": {path}}
+		initial = route.origin + startPath + "?" + query.Encode()
+	}
+	return Route{Address: normalized, URL: initial}, nil
+}
+
+func (m *Relays) Close() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.closed = true
+	for _, route := range m.routes {
+		_ = route.server.Close()
+		route.transport.CloseIdleConnections()
+	}
+	clear(m.routes)
+}
+
+func (m *Relays) listen(target *url.URL) (*relay, error) {
+	var nonce [16]byte
+	if _, err := rand.Read(nonce[:]); err != nil {
+		return nil, err
+	}
+	listener, err := net.Listen("tcp", net.JoinHostPort(m.bind.Addr().String(), "0"))
+	if err != nil {
+		return nil, err
+	}
+	port := uint16(listener.Addr().(*net.TCPAddr).Port)
+	host := net.JoinHostPort(m.origin.Hostname(), strconv.Itoa(int(port)))
+	route := &relay{origin: "https://" + host, port: port, start: hex.EncodeToString(nonce[:])}
+	proxy := m.proxy(route, &url.URL{Scheme: target.Scheme, Host: target.Host})
+	route.server = &http.Server{
+		TLSConfig: m.tls.Clone(), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: time.Minute, MaxHeaderBytes: 32 * 1024,
+		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if !strings.EqualFold(r.Host, host) || !m.authorise(r, "tcp") {
+				http.Error(w, "Owner access required", http.StatusForbidden)
+				return
+			}
+			origin := r.Header.Get("Origin")
+			if (origin != "" && origin != route.origin) ||
+				(r.Method != http.MethodGet && r.Method != http.MethodHead && origin != route.origin) {
+				http.Error(w, "Same-origin request required", http.StatusForbidden)
+				return
+			}
+			w.Header().Set("Cache-Control", "no-store")
+			w.Header().Set("Referrer-Policy", "no-referrer")
+			w.Header().Set("Content-Security-Policy", "worker-src 'none'; frame-ancestors 'self' "+m.origin.String())
+			m.mu.Lock()
+			route.lastUsed = time.Now()
+			if r.URL.Path == startPath && r.URL.Query().Get("key") == route.start {
+				path := r.URL.Query().Get("path")
+				if !safePath(path) {
+					m.mu.Unlock()
+					http.Error(w, "Invalid Browser path", http.StatusBadRequest)
+					return
+				}
+				if !route.started {
+					w.Header().Set("Clear-Site-Data", `"storage"`)
+					route.started = true
+				}
+				m.mu.Unlock()
+				http.Redirect(w, r, path, http.StatusSeeOther)
+				return
+			}
+			started := route.started
+			m.mu.Unlock()
+			if !started {
+				http.Error(w, "Open this site from Osota first", http.StatusForbidden)
+				return
+			}
+			proxy.ServeHTTP(w, r)
+		}),
+	}
+	go func() { _ = route.server.ServeTLS(listener, "", "") }()
+	return route, nil
+}
+
+func (m *Relays) proxy(route *relay, target *url.URL) *httputil.ReverseProxy {
+	jar, _ := cookiejar.New(&cookiejar.Options{PublicSuffixList: publicsuffix.List})
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.Proxy = nil
+	transport.DialContext = m.dial
+	transport.ResponseHeaderTimeout = 15 * time.Second
+	route.transport = transport
+	return &httputil.ReverseProxy{
+		Transport: transport,
+		Rewrite: func(r *httputil.ProxyRequest) {
+			r.SetURL(target)
+			r.Out.Header.Del("Cookie")
+			r.Out.Header.Del("Referer")
+			if r.Out.Header.Get("Origin") == route.origin {
+				r.Out.Header.Set("Origin", target.Scheme+"://"+target.Host)
+			}
+			for _, cookie := range jar.Cookies(r.Out.URL) {
+				r.Out.AddCookie(cookie)
+			}
+		},
+		ModifyResponse: func(r *http.Response) error {
+			jar.SetCookies(r.Request.URL, r.Cookies())
+			r.Header.Del("Set-Cookie")
+			r.Header.Del("Cache-Control")
+			r.Header.Del("Referrer-Policy")
+			r.Header.Del("Clear-Site-Data")
+			if location, err := r.Location(); err == nil &&
+				location.Scheme == target.Scheme && strings.EqualFold(location.Host, target.Host) {
+				r.Header.Set("Location", route.origin+requestPath(location))
+			}
+			return nil
+		},
+		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, _ error) {
+			http.Error(w, "Dellom could not reach this site. Check the hostname, port, and HTTP or HTTPS scheme.", http.StatusBadGateway)
+		},
+	}
+}
+
+func requestPath(target *url.URL) string {
+	path := target.RequestURI()
+	if target.Fragment != "" {
+		path += "#" + target.EscapedFragment()
+	}
+	return path
+}
+
+func safePath(path string) bool {
+	return strings.HasPrefix(path, "/") && !strings.HasPrefix(path, "//") && !strings.ContainsAny(path, "\\\r\n")
+}
+
+func (m *Relays) dial(ctx context.Context, network, destination string) (net.Conn, error) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	host, port, err := net.SplitHostPort(destination)
+	if err != nil {
+		return nil, err
+	}
+	addresses, err := m.resolve(ctx, host)
+	if err != nil {
+		return nil, err
+	}
+	dialer := net.Dialer{Timeout: 3 * time.Second}
+	var last = errors.New("no eligible server address")
+	for _, ip := range addresses {
+		if m.protected(ip, port) {
+			continue
+		}
+		conn, err := dialer.DialContext(ctx, network, net.JoinHostPort(ip.String(), port))
+		if err == nil {
+			return conn, nil
+		}
+		last = err
+	}
+	return nil, last
+}
+
+func (m *Relays) protected(ip netip.Addr, port string) bool {
+	if !ip.IsLoopback() && !ip.IsUnspecified() && ip.Unmap() != m.bind.Addr().Unmap() {
+		return false
+	}
+	n, _ := strconv.ParseUint(port, 10, 16)
+	if uint16(n) == m.bind.Port() {
+		return true
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, route := range m.routes {
+		if uint16(n) == route.port {
+			return true
+		}
+	}
+	return false
+}

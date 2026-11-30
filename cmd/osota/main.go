@@ -25,6 +25,7 @@ import (
 	"github.com/quic-go/webtransport-go"
 	"tailscale.com/client/local"
 
+	"osota/internal/browser"
 	"osota/internal/terminal"
 	"osota/internal/workspace"
 )
@@ -153,6 +154,9 @@ func serve(ctx context.Context, args []string) error {
 	}
 	mux := http.NewServeMux()
 	registerAPI(mux, locations, notes)
+	relays := browser.NewRelays(addr, origin, tlsConfig, authorise)
+	defer relays.Close()
+	registerBrowser(mux, relays, wt)
 	if cfg.dev {
 		digest := sha256.Sum256(certificate.Certificate[0])
 		pin := base64.StdEncoding.EncodeToString(digest[:])
@@ -225,6 +229,9 @@ func ownerCheck(ctx context.Context, cfg config, bind netip.Addr) (func(*http.Re
 }
 
 func protect(host, origin string, dev bool, authorise func(*http.Request, string) bool, altSvc string, next http.Handler) http.Handler {
+	originURL, _ := url.Parse(origin)
+	frameSource := "https://" + net.JoinHostPort(originURL.Hostname(), "*")
+	policy := "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' " + origin + "; frame-src " + frameSource + "; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		isQUIC := r.ProtoMajor == 3 || r.Proto == "webtransport" || r.Proto == "webtransport-h3"
 		protocol := "tcp"
@@ -237,7 +244,8 @@ func protect(host, origin string, dev bool, authorise func(*http.Request, string
 		}
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "no-referrer")
-		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' "+origin+"; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
+		w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
+		w.Header().Set("Content-Security-Policy", policy)
 		if !isQUIC {
 			w.Header().Set("Alt-Svc", altSvc)
 		}
@@ -245,7 +253,7 @@ func protect(host, origin string, dev bool, authorise func(*http.Request, string
 			http.Error(w, "Same-origin request required", http.StatusForbidden)
 			return
 		}
-		if !isQUIC && (r.URL.Path == "/terminal" || (!dev && strings.HasPrefix(r.URL.Path, "/api/"))) {
+		if !isQUIC && (r.URL.Path == "/terminal" || r.URL.Path == "/browser-render" || (!dev && strings.HasPrefix(r.URL.Path, "/api/"))) {
 			http.Error(w, "An HTTP/3 connection is required", http.StatusMisdirectedRequest)
 			return
 		}

@@ -1,7 +1,7 @@
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
-import { element, request, terminalFont, type AppInstance } from "../shared";
+import { element, previewTransportOptions, terminalFont, type AppInstance } from "../shared";
 import { Button, CommandMenu, Divider, HStack, mount as mountView, Spacer, state, Text } from "../ui";
 import "./terminal.css";
 
@@ -112,13 +112,7 @@ export function mount(host: HTMLElement): AppInstance {
     let connectTimeout = 0;
     try {
       const url = new URL("/terminal", location.origin);
-      let options: WebTransportOptions | undefined;
-      if (url.hostname === "127.0.0.1" || url.hostname === "[::1]" || url.hostname === "localhost") {
-        // Chrome requires a leaf pin for the short-lived local QUIC certificate.
-        const pin = await request<string>("/api/preview-certificate");
-        const value = Uint8Array.from(atob(pin), (byte) => byte.charCodeAt(0));
-        options = { serverCertificateHashes: [{ algorithm: "sha-256", value }] };
-      }
+      const options = await previewTransportOptions(url.hostname);
       if (disposed) return;
       connecting = new WebTransport(url.href, options);
       transport = connecting;

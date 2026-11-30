@@ -10,10 +10,19 @@ import (
 	"net/http"
 	"path"
 
+	"osota/internal/networkconfig"
 	"osota/internal/workspace"
 )
 
 func registerAPI(mux *http.ServeMux, locations workspace.Locations, notes *workspace.Notes) {
+	mux.HandleFunc("GET /api/network", func(w http.ResponseWriter, r *http.Request) {
+		config, err := networkconfig.Read(r.Context())
+		if err != nil {
+			http.Error(w, "Could not read the server network configuration", http.StatusInternalServerError)
+			return
+		}
+		reply(w, config, nil)
+	})
 	mux.HandleFunc("GET /api/locations", func(w http.ResponseWriter, _ *http.Request) {
 		reply(w, locations.Names(), nil)
 	})

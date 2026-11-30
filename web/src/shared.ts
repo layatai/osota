@@ -1,4 +1,4 @@
-export type AppName = "files" | "terminal" | "editor" | "notes" | "calculator" | "settings";
+export type AppName = "files" | "terminal" | "editor" | "notes" | "calculator" | "settings" | "browser";
 
 // Shared so the window manager can size Terminal to 80×24 before xterm loads.
 export const terminalFont = { family: 'Menlo, "DejaVu Sans Mono", monospace', size: 13, lineHeight: 1.24 };
@@ -62,6 +62,13 @@ export function withQuery(path: string, params: Record<string, string>): string 
 
 export function json(method: string, value: unknown): RequestInit {
   return { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(value) };
+}
+
+export async function previewTransportOptions(hostname: string): Promise<WebTransportOptions | undefined> {
+  if (hostname !== "127.0.0.1" && hostname !== "[::1]" && hostname !== "localhost") return;
+  const pin = await request<string>("/api/preview-certificate");
+  const value = Uint8Array.from(atob(pin), (byte) => byte.charCodeAt(0));
+  return { serverCertificateHashes: [{ algorithm: "sha-256", value }] };
 }
 
 export function element<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, text?: string): HTMLElementTagNameMap[K] {

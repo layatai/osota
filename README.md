@@ -34,6 +34,16 @@ Drag a file or folder onto another folder to move it there. Drop onto **Home** o
 
 Open **Settings → Web Apps**, enter a name and a full website URL, then select **Add Web App**. The shortcut appears in the dock and in **Search Apps** (⌘K). It opens in a new browser tab. Shortcuts are saved in this browser profile and can be removed from the same Settings pane.
 
+### Browse through the Linux server
+
+Open **Browser** from the dock or launcher. Enter a public URL, a server hostname, or an address such as `localhost:3000`, `127.0.0.1:3000`, or `[::1]:3000`. For a bare name with an explicit port other than `443`, Browser starts with HTTP. Include `https://` when that port uses TLS.
+
+Chrome renders the page while Osota relays its same-origin requests through the Linux server's resolver. Each relayed site uses a separate HTTPS origin on the server's address, so the owner must be able to reach the server's ephemeral TCP ports over Tailscale. Absolute links to other origins can leave the relay. Sites that block embedding can be opened with **Open in Chrome**. **Render on Dellom** starts a sandboxed Chromium session on the server when Chromium is installed. The fallback uses a temporary profile, so it starts without your usual Chrome sign-ins.
+
+The relay stores HTTP cookies on the server, keeps them separate by upstream site, and disables service workers. Use **Render on Dellom** for apps that depend on JavaScript-managed browser cookies or service workers.
+
+**Settings → Network** shows the server's hostname, addresses, nameservers, and DNS search domains. It also shows per-interface DNS where systemd-resolved reports it.
+
 ## Build
 
 Use Go 1.27.4 and Bun 1.3.14. Run these commands from the checkout root.

@@ -1,0 +1,61 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"time"
+
+	"github.com/quic-go/webtransport-go"
+
+	"osota/internal/browser"
+)
+
+func registerBrowser(mux *http.ServeMux, relays *browser.Relays, wt *webtransport.Server) {
+	mux.HandleFunc("POST /api/browser/open", func(w http.ResponseWriter, r *http.Request) {
+		var input struct {
+			Address string `json:"address"`
+		}
+		if !decode(w, r, &input) {
+			return
+		}
+		route, err := relays.Open(input.Address)
+		if err == nil {
+			reply(w, route, nil)
+			return
+		}
+		if errors.Is(err, browser.ErrRelayUnavailable) {
+			http.Error(w, browser.ErrRelayUnavailable.Error(), http.StatusServiceUnavailable)
+			return
+		}
+		http.Error(w, err.Error(), http.StatusBadRequest)
+	})
+	mux.HandleFunc("CONNECT /browser-render", serveBrowserRenderer(wt))
+}
+
+func serveBrowserRenderer(server *webtransport.Server) http.HandlerFunc {
+	running := make(chan struct{}, 1)
+	return func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case running <- struct{}{}:
+			defer func() { <-running }()
+		default:
+			http.Error(w, "A Browser renderer is already open", http.StatusTooManyRequests)
+			return
+		}
+		session, err := server.Upgrade(w, r)
+		if err != nil {
+			http.Error(w, "Browser connection rejected", http.StatusBadRequest)
+			return
+		}
+		defer session.CloseWithError(0, "")
+		ctx, cancel := context.WithTimeout(session.Context(), 10*time.Second)
+		stream, err := session.AcceptStream(ctx)
+		cancel()
+		if err != nil {
+			return
+		}
+		defer stream.Close()
+		_ = browser.Render(session.Context(), stream)
+	}
+}

@@ -5,18 +5,31 @@ import {
   loadWebApps, parseWebApp, saveWebApps, webAppsEvent,
 } from '../desktop-settings'
 import { defaultSettings as defaultCalendarSettings } from '../calendar/format'
-import type { AppContext, AppInstance } from '../shared'
+import { request, type AppContext, type AppInstance } from '../shared'
 import {
   Button, Color, ColorPicker, CommandMenu, ForEach, Form, HStack, Image, LabeledContent, List, mount as mountView, NavigationSplitView,
   Picker, ScrollView, Section, Slider, Spacer, state, Text, TextField, Toggle, View, VStack,
 } from '../ui'
 
-type Pane = 'general' | 'appearance' | 'dock' | 'webapps' | 'datetime' | 'keyboard'
+type Pane = 'general' | 'appearance' | 'dock' | 'webapps' | 'network' | 'datetime' | 'keyboard'
+type NetworkConfig = {
+  hostname: string
+  interfaces: { name: string; addresses: string[] }[]
+  dns: {
+    source: string
+    nameservers: string[]
+    searchDomains: string[]
+    linkServers?: string
+    linkDomains?: string
+    error?: string
+  }
+}
 const panes: { id: Pane; label: string; icon: string }[] = [
   { id: 'general', label: 'General', icon: 'gear' },
   { id: 'appearance', label: 'Appearance', icon: 'square.on.square' },
   { id: 'dock', label: 'Desktop & Dock', icon: 'terminal' },
   { id: 'webapps', label: 'Web Apps', icon: 'square.and.arrow.up' },
+  { id: 'network', label: 'Network', icon: 'terminal' },
   { id: 'datetime', label: 'Date & Time', icon: 'doc.text' },
   { id: 'keyboard', label: 'Keyboard', icon: 'ellipsis.circle' },
 ]
@@ -54,6 +67,31 @@ export function mount(host: HTMLElement, _context: AppContext): AppInstance {
   const websiteName = state('')
   const websiteUrl = state('')
   const websiteError = state('')
+  const networkConfig = state<NetworkConfig | undefined>(undefined)
+  const networkStatus = state('')
+  const networkLoading = state(false)
+  const networkRequest = new AbortController()
+
+  async function refreshNetwork() {
+    if (networkLoading.value) return
+    networkLoading.value = true
+    networkStatus.value = 'Reading server network settings…'
+    try {
+      networkConfig.value = await request<NetworkConfig>('/api/network', { signal: networkRequest.signal })
+      networkStatus.value = ''
+    } catch (error) {
+      if (!networkRequest.signal.aborted) {
+        networkStatus.value = error instanceof Error ? error.message : 'Could not read the server network settings.'
+      }
+    } finally {
+      networkLoading.value = false
+    }
+  }
+
+  function selectPane(id: Pane) {
+    pane.value = id
+    if (id === 'network' && !networkConfig.value) void refreshNetwork()
+  }
 
   const setDesktop = (change: Partial<DesktopSettings>) => {
     desktop.value = { ...loadDesktopSettings(), ...change }
@@ -194,6 +232,36 @@ export function mount(host: HTMLElement, _context: AppContext): AppInstance {
     ),
   )
 
+  const network = () => VStack({ alignment: 'leading', spacing: 16 },
+    HStack({ spacing: 8 }, heading('Network'), Spacer(),
+      Button('Refresh', () => { void refreshNetwork() }).disabled(() => networkLoading.value),
+    ).frame({ maxWidth: Infinity }),
+    Text(() => networkStatus.value).accessibilityAddTraits('updatesFrequently')
+      .hidden(() => !networkStatus.value),
+    Form(
+      Section('Server',
+        LabeledContent('Hostname', Text(() => networkConfig.value?.hostname ?? '')),
+        ForEach(() => networkConfig.value?.interfaces ?? [], item =>
+          VStack({ alignment: 'leading', spacing: 2 },
+            Text(item.name).fontWeight(600),
+            Text(item.addresses.join(', ')).monospaced().className('network-detail'),
+          )),
+      ).className('settings-group'),
+      Section('DNS',
+        LabeledContent('Resolver source', Text(() => networkConfig.value?.dns.source ?? '').className('network-detail')),
+        LabeledContent('Nameservers', Text(() => networkConfig.value?.dns.nameservers.join(', ') || 'None listed').className('network-detail')),
+        LabeledContent('Search domains', Text(() => networkConfig.value?.dns.searchDomains.join(', ') || 'None listed').className('network-detail')),
+        Text(() => networkConfig.value?.dns.error ?? '').hidden(() => !networkConfig.value?.dns.error),
+        Text('Per-interface nameservers').fontWeight(600).hidden(() => !networkConfig.value?.dns.linkServers),
+        Text(() => networkConfig.value?.dns.linkServers ?? '').className('network-detail').monospaced()
+          .hidden(() => !networkConfig.value?.dns.linkServers),
+        Text('Per-interface DNS domains').fontWeight(600).hidden(() => !networkConfig.value?.dns.linkDomains),
+        Text(() => networkConfig.value?.dns.linkDomains ?? '').className('network-detail').monospaced()
+          .hidden(() => !networkConfig.value?.dns.linkDomains),
+      ).className('settings-group'),
+    ).hidden(() => !networkConfig.value),
+  )
+
   const datetime = () => VStack({ alignment: 'leading', spacing: 16 },
     heading('Date & Time'),
     Form(
@@ -232,10 +300,10 @@ export function mount(host: HTMLElement, _context: AppContext): AppInstance {
     ),
   )
 
-  const pages: Record<Pane, () => View> = { general, appearance, dock, webapps, datetime, keyboard }
+  const pages: Record<Pane, () => View> = { general, appearance, dock, webapps, network, datetime, keyboard }
   const sidebar = List(() => panes, item =>
     Button(HStack({ spacing: 8 }, Image({ systemName: item.icon }).className('settings-pane-icon'), Text(item.label)),
-      () => { pane.value = item.id })
+      () => selectPane(item.id))
       .buttonStyle('plain')
       .accessibilityAddTraits('isSelected', () => pane.value === item.id)
       .className('settings-pane'),
@@ -258,7 +326,7 @@ export function mount(host: HTMLElement, _context: AppContext): AppInstance {
 
   const commands = [
     CommandMenu('View',
-      ...panes.map(item => Button(item.label, () => { pane.value = item.id })),
+      ...panes.map(item => Button(item.label, () => selectPane(item.id))),
     ),
     CommandMenu('Defaults',
       Button('Reset Appearance and Dock', () => saveDesktopSettings({ ...defaultDesktopSettings })),
@@ -269,6 +337,7 @@ export function mount(host: HTMLElement, _context: AppContext): AppInstance {
   return {
     commands,
     dispose() {
+      networkRequest.abort()
       window.removeEventListener('osota-desktop-settings', refresh)
       window.removeEventListener('osota-calendar-settings', refresh)
       window.removeEventListener(webAppsEvent, refreshWebApps)

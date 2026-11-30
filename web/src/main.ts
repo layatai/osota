@@ -12,6 +12,7 @@ import { terminalFont, type AppContext, type AppInstance, type AppName, type Com
 // Sizes from docs/ui-sizing-spacing.md. Terminal's default is replaced by terminalSize().
 const apps = {
   files: { label: "Files", width: 680, height: 440, minWidth: 360, minHeight: 240, load: () => import("./apps/files") },
+  browser: { label: "Browser", width: 960, height: 640, minWidth: 440, minHeight: 300, load: () => import("./apps/browser") },
   terminal: { label: "Terminal", width: 640, height: 420, minWidth: 320, minHeight: 180, load: () => import("./apps/terminal") },
   editor: { label: "Text Editor", width: 720, height: 500, minWidth: 360, minHeight: 240, load: () => import("./apps/editor") },
   notes: { label: "Notes", width: 680, height: 440, minWidth: 360, minHeight: 240, load: () => import("./apps/notes") },

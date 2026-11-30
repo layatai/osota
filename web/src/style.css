@@ -455,6 +455,14 @@ button:focus-visible, summary:focus-visible {
   box-shadow: inset 0 1px 1px #ffffff42;
 }
 .app-icon--files { --tile-a: #86b3c1; --tile-b: #4b7d91; --symbol: #e0edf1; }
+.app-icon--browser { --tile-a: #73a7a4; --tile-b: #2e6464; --symbol: #eef9f3; }
+.app-icon--browser .app-symbol {
+  width: 60%; aspect-ratio: 1; border: max(1px, calc(var(--size) * .045)) solid currentColor; border-radius: 50%;
+}
+.app-icon--browser .app-symbol::after {
+  position: absolute; content: ""; inset: 17%; background: currentColor;
+  clip-path: polygon(90% 10%, 63% 63%, 10% 90%, 37% 37%);
+}
 .app-icon--terminal { --tile-a: #3e5145; --tile-b: #1d2e29; --symbol: #dbedac; }
 .app-icon--editor { --tile-a: #e4ded4; --tile-b: #b5a995; --symbol: #fdf8e9; }
 .app-icon--notes { --tile-a: #e8bf72; --tile-b: #b78d4c; --symbol: #fff0c5; }
