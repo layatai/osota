@@ -2,15 +2,19 @@ import { bindContextMenu, type MenuItem } from "./context-menu";
 import "./style.css";
 import "./apps.css";
 import { appIcon } from "./icons";
-import type { AppContext, AppInstance, AppName } from "./shared";
+import { terminalFont, type AppContext, type AppInstance, type AppName } from "./shared";
 
+// Sizes from docs/ui-sizing-spacing.md. Terminal's default is replaced by terminalSize().
 const apps = {
-  files: { label: "Files", width: 660, height: 470, load: () => import("./apps/files") },
-  terminal: { label: "Terminal", width: 510, height: 333, load: () => import("./apps/terminal") },
-  editor: { label: "Text Editor", width: 675, height: 490, load: () => import("./apps/editor") },
-  notes: { label: "Notes", width: 685, height: 480, load: () => import("./apps/notes") },
-  calculator: { label: "Calculator", width: 318, height: 442, load: () => import("./apps/calculator") },
+  files: { label: "Files", width: 720, height: 480, minWidth: 420, minHeight: 300, load: () => import("./apps/files") },
+  terminal: { label: "Terminal", width: 680, height: 460, minWidth: 360, minHeight: 220, load: () => import("./apps/terminal") },
+  editor: { label: "Text Editor", width: 760, height: 540, minWidth: 420, minHeight: 300, load: () => import("./apps/editor") },
+  notes: { label: "Notes", width: 720, height: 480, minWidth: 420, minHeight: 300, load: () => import("./apps/notes") },
+  calculator: { label: "Calculator", width: 300, height: 480, minWidth: 280, minHeight: 460, load: () => import("./apps/calculator") },
 };
+const GAP = 12; // --desk-gap
+const CASCADE = 28;
+let cascadeFrom: { x: number; y: number } | undefined;
 
 type Bounds = { x: number; y: number; width: number; height: number };
 type DesktopWindow = {
@@ -118,35 +122,68 @@ function focusNext(previous: DesktopWindow) {
   }
 }
 
-function fit(bounds: Bounds): Bounds {
-  const width = Math.trunc(Math.max(0, Math.min(Math.max(265, bounds.width), view.width - 12)));
-  const height = Math.trunc(Math.max(0, Math.min(Math.max(200, bounds.height), view.height - 12)));
+// The work area is #windows (menu bar and dock already excluded) inset by GAP.
+function workArea(): Bounds {
+  return { x: GAP, y: GAP, width: Math.max(0, view.width - GAP * 2), height: Math.max(0, view.height - GAP * 2) };
+}
+
+function fit(name: AppName, bounds: Bounds): Bounds {
+  const area = workArea();
+  const { minWidth, minHeight } = apps[name];
+  // App minimum first, but a work area smaller than that (phones) wins so windows stay on screen.
+  const width = Math.trunc(Math.min(area.width, Math.max(minWidth, bounds.width)));
+  const height = Math.trunc(Math.min(area.height, Math.max(minHeight, bounds.height)));
   return {
     width,
     height,
-    x: Math.trunc(Math.max(6, Math.min(bounds.x, view.width - width - 6))),
-    y: Math.trunc(Math.max(6, Math.min(bounds.y, view.height - height - 6))),
+    x: Math.trunc(Math.max(area.x, Math.min(bounds.x, area.x + area.width - width))),
+    y: Math.trunc(Math.max(area.y, Math.min(bounds.y, area.y + area.height - height))),
+  };
+}
+
+function maximizedBounds(): Bounds {
+  return workArea();
+}
+
+let cell: { width: number; height: number } | undefined;
+function terminalSize(): { width: number; height: number } {
+  if (!cell) {
+    const ctx = document.createElement("canvas").getContext("2d")!;
+    ctx.font = `${terminalFont.size}px ${terminalFont.family}`;
+    const m = ctx.measureText("W");
+    const glyph = Math.ceil(m.fontBoundingBoxAscent + m.fontBoundingBoxDescent) || Math.ceil(terminalFont.size * 1.2);
+    cell = { width: m.width, height: Math.ceil(glyph * terminalFont.lineHeight) };
+  }
+  // 80×24 cells + screen margin (2×8) + xterm scrollbar allowance (16) + header (40+1) + footer (32) + border (2).
+  return {
+    width: Math.ceil(80 * cell.width) + 16 + 16 + 2,
+    height: 24 * cell.height + 16 + 41 + 32 + 2,
   };
 }
 
 function applyBounds(win: DesktopWindow, bounds: Bounds) {
-  const next = fit(bounds);
+  const next = fit(win.name, bounds);
   if (win.bounds.width !== next.width) win.element.style.width = `${next.width}px`;
   if (win.bounds.height !== next.height) win.element.style.height = `${next.height}px`;
   win.element.style.transform = `translate3d(${next.x}px, ${next.y}px, 0)`;
   win.bounds = next;
 }
 
+// First window centred in the work area; each later one cascades 28 px from the last, wrapping to the top-left.
+// ponytail: windows within 28 px of the work area size can wrap onto the same spot; fine until screens get that small.
 function bestBounds(name: AppName): Bounds {
-  const { width, height } = apps[name];
-  const positions: Record<AppName, [number, number]> = {
-    files: [view.width * 0.073, view.height * 0.124],
-    terminal: [view.width * 0.498, view.height * 0.385],
-    editor: [view.width * 0.124, view.height * 0.188],
-    notes: [view.width * 0.317, view.height * 0.125],
-    calculator: [view.width * 0.706, view.height * 0.173],
-  };
-  const [x, y] = positions[name];
+  const area = workArea();
+  const size = name === "terminal" ? terminalSize() : apps[name];
+  const width = Math.max(apps[name].minWidth, Math.min(size.width, area.width * 0.9));
+  const height = Math.max(apps[name].minHeight, Math.min(size.height, area.height * 0.9));
+  let x = area.x + (area.width - width) / 2;
+  let y = area.y + (area.height - height) / 2;
+  if (windows.size && cascadeFrom) {
+    x = cascadeFrom.x + CASCADE;
+    y = cascadeFrom.y + CASCADE;
+    if (x + width > area.x + area.width || y + height > area.y + area.height) ({ x, y } = area);
+  }
+  cascadeFrom = { x, y };
   return { x, y, width, height };
 }
 
@@ -157,7 +194,7 @@ function maximizeWindow(win: DesktopWindow) {
     applyBounds(win, bounds);
   } else {
     win.restore = win.bounds;
-    applyBounds(win, { x: 6, y: 6, width: view.width - 12, height: view.height - 12 });
+    applyBounds(win, maximizedBounds());
   }
   const label = `${win.restore ? "Restore" : "Maximize"} ${apps[win.name].label}`;
   win.maximize.setAttribute("aria-label", label);
@@ -402,7 +439,7 @@ setInterval(updateClock, 15_000);
 new ResizeObserver(([entry]) => {
   view = { width: entry.contentRect.width, height: entry.contentRect.height };
   for (const win of windows.values()) {
-    applyBounds(win, win.restore ? { x: 6, y: 6, width: view.width - 12, height: view.height - 12 } : win.bounds);
+    applyBounds(win, win.restore ? maximizedBounds() : win.bounds);
   }
 }).observe(space);
 

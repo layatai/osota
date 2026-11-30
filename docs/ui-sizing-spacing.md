@@ -84,11 +84,11 @@ Rules:
 | Files | 420×300 | 720×480 |
 | Text Editor | 420×300 | 760×540 |
 | Notes | 420×300 | 720×480 |
-| Calculator | 260×380 | 300×440 (fixed aspect, not resizable past the default) |
+| Calculator | 280×460 | 300×480 (fits five 56 px key rows) |
 
 **Placement:**
 - The work area is the viewport minus the menu bar, minus the dock reserve, inset by `--desk-gap`.
-- Clamp the default size to 90% of the work area, never below the app's minimum.
+- Clamp the default size to 90% of the work area, never below the app's minimum. On a work area smaller than the minimum (phones), the work area wins so windows stay on screen.
 - Place the first window centred in the work area. Offset each later window by `+28px, +28px` (cascade) and wrap to the top-left of the work area when it would overflow.
 - Maximize fills the work area exactly: inset `--desk-gap`, no dock overlap, radius `--radius-md`.
 - On viewport resize, keep each window inside the work area. Shrink it only down to its minimum size, and move it before shrinking it.

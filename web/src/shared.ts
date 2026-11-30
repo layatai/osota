@@ -1,5 +1,8 @@
 export type AppName = "files" | "terminal" | "editor" | "notes" | "calculator";
 
+// Shared so the window manager can size Terminal to 80×24 before xterm loads.
+export const terminalFont = { family: 'Menlo, "DejaVu Sans Mono", monospace', size: 13, lineHeight: 1.24 };
+
 export type AppContext = {
   openApp(name: AppName): void;
   openFile(path: string, location?: string): void;
