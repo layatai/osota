@@ -92,17 +92,39 @@ func Render(ctx context.Context, stream RenderStream) error {
 	commands := readRenderInput(chrome, stream)
 	screencasting := false
 	var streamVersion uint32
+	var order frameOrder
+	var width, height float64
+	clickRequests := make(chan clickCaptureRequest, 1)
+	clickResults := make(chan clickCaptureResult, 1)
+	go captureClickFrames(chrome, clickRequests, clickResults)
+
+	resetViewport := func() {
+		order.reset()
+		width, height = 0, 0
+		select {
+		case <-clickRequests:
+		default:
+		}
+	}
 	for {
 		select {
 		case <-chrome.Done():
 			return chrome.Err()
 		case err := <-writerDone:
 			return err
+		case frame := <-clickResults:
+			if screencasting && order.accept(frame.epoch, frame.capturedAt) {
+				replaceLatest(videoQueue, frame.frame)
+			}
 		case command, ok := <-commands:
 			if !ok {
 				return nil
 			}
 			commandCtx, cancel := context.WithTimeout(chrome, 10*time.Second)
+			switch command.Type {
+			case "read", "stream", "navigate", "reload", "resize":
+				resetViewport()
+			}
 			if command.Type == "read" {
 				var message renderOutput
 				message.Type, message.RequestID = "snapshot", command.RequestID
@@ -148,6 +170,10 @@ func Render(ctx context.Context, stream RenderStream) error {
 			}
 			err := handleRenderInput(commandCtx, command)
 			cancel()
+			if err == nil && screencasting && command.Type == "mouse" && command.Event == "mouseReleased" &&
+				command.Button == input.MouseButtonLeft && width > 0 && height > 0 {
+				replaceLatest(clickRequests, clickCaptureRequest{epoch: order.epoch, width: width, height: height, version: streamVersion})
+			}
 			if err != nil {
 				if err := send(renderOutput{Type: "error", Text: err.Error()}); err != nil {
 					return err
@@ -165,9 +191,16 @@ func Render(ctx context.Context, stream RenderStream) error {
 				return err
 			}
 			if frame.Metadata != nil {
-				replaceVideoFrame(videoQueue, renderOutput{
-					Type: "frame", Data: frame.Data, Width: frame.Metadata.DeviceWidth, Height: frame.Metadata.DeviceHeight, Version: streamVersion,
-				})
+				width, height = frame.Metadata.DeviceWidth, frame.Metadata.DeviceHeight
+				capturedAt := int64(frame.Metadata.Timestamp.Float64() * float64(time.Second))
+				if capturedAt == 0 {
+					capturedAt = time.Now().UnixNano()
+				}
+				if order.accept(order.epoch, capturedAt) {
+					replaceLatest(videoQueue, renderOutput{
+						Type: "frame", Data: frame.Data, Width: width, Height: height, Version: streamVersion,
+					})
+				}
 			}
 			ack, cancel := context.WithTimeout(chrome, 4*time.Second)
 			_, err := chromedp.Call(ack, page.ScreencastFrameAck, page.ScreencastFrameAckParams{SessionID: frame.SessionID})
@@ -181,6 +214,7 @@ func Render(ctx context.Context, stream RenderStream) error {
 			}
 			var nav page.EventFrameNavigated
 			if json.Unmarshal(raw, &nav) == nil && nav.Frame != nil && nav.Frame.ParentID == "" && nav.Frame.UnreachableURL == "" {
+				resetViewport()
 				if url, err := address(nav.Frame.URL + nav.Frame.URLFragment); err == nil {
 					if err := send(renderOutput{Type: "location", Text: url}); err != nil {
 						return err

@@ -4,12 +4,12 @@ import (
 	"context"
 )
 
-func replaceVideoFrame(queue chan renderOutput, frame renderOutput) {
+func replaceLatest[T any](queue chan T, value T) {
 	select {
 	case <-queue:
 	default:
 	}
-	queue <- frame
+	queue <- value
 }
 
 func writeRenderMessages(ctx context.Context, controls, frames <-chan renderOutput, write func(renderOutput) error) error {

@@ -11,8 +11,8 @@ func TestRenderWriterPrioritizesControlsAndKeepsLatestFrame(t *testing.T) {
 	defer cancel()
 	frames := make(chan renderOutput, 1)
 	controls := make(chan renderOutput, 1)
-	replaceVideoFrame(frames, renderOutput{Type: "frame", Data: []byte("stale")})
-	replaceVideoFrame(frames, renderOutput{Type: "frame", Data: []byte("latest")})
+	replaceLatest(frames, renderOutput{Type: "frame", Data: []byte("stale")})
+	replaceLatest(frames, renderOutput{Type: "frame", Data: []byte("latest")})
 	controls <- renderOutput{Type: "snapshot", Text: "<p>Read</p>"}
 	var output []renderOutput
 	err := writeRenderMessages(ctx, controls, frames, func(message renderOutput) error {
