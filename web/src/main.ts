@@ -4,6 +4,9 @@ import "./apps.css";
 import "./ui/ui.css";
 import { appIcon } from "./icons";
 import { formatPattern, loadSettings } from "./calendar/format";
+import { applyDesktopSettings } from "./desktop-settings";
+
+applyDesktopSettings();
 import { terminalFont, type AppContext, type AppInstance, type AppName, type Command, type CommandMenu, type Shortcut } from "./shared";
 
 // Sizes from docs/ui-sizing-spacing.md. Terminal's default is replaced by terminalSize().
@@ -13,6 +16,7 @@ const apps = {
   editor: { label: "Text Editor", width: 720, height: 500, minWidth: 360, minHeight: 240, load: () => import("./apps/editor") },
   notes: { label: "Notes", width: 680, height: 440, minWidth: 360, minHeight: 240, load: () => import("./apps/notes") },
   calculator: { label: "Calculator", width: 240, height: 360, minWidth: 220, minHeight: 340, load: () => import("./apps/calculator") },
+  settings: { label: "Settings", width: 680, height: 480, minWidth: 480, minHeight: 340, load: () => import("./apps/settings") },
 };
 const GAP = 8; // --desk-gap
 const CASCADE = 24;

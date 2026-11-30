@@ -1,0 +1,226 @@
+// System Settings, on Osota UI. Every change applies immediately, as on macOS.
+import { formatPattern, loadSettings as loadCalendarSettings, saveSettings as saveCalendarSettings, type CalendarSettings } from '../calendar/format'
+import {
+  defaultDesktopSettings, loadDesktopSettings, saveDesktopSettings, wallpapers, type DesktopSettings, type Wallpaper,
+} from '../desktop-settings'
+import { defaultSettings as defaultCalendarSettings } from '../calendar/format'
+import type { AppContext, AppInstance } from '../shared'
+import {
+  Button, Color, ColorPicker, CommandMenu, Form, HStack, Image, LabeledContent, List, mount as mountView, NavigationSplitView,
+  Picker, ScrollView, Section, Slider, Spacer, state, Text, TextField, Toggle, View, VStack,
+} from '../ui'
+
+type Pane = 'general' | 'appearance' | 'dock' | 'datetime' | 'keyboard'
+const panes: { id: Pane; label: string; icon: string }[] = [
+  { id: 'general', label: 'General', icon: 'gear' },
+  { id: 'appearance', label: 'Appearance', icon: 'square.on.square' },
+  { id: 'dock', label: 'Desktop & Dock', icon: 'terminal' },
+  { id: 'datetime', label: 'Date & Time', icon: 'doc.text' },
+  { id: 'keyboard', label: 'Keyboard', icon: 'ellipsis.circle' },
+]
+const accents = [
+  { name: 'Moss', value: '#375d4d' }, { name: 'Blue', value: '#3a6ea5' }, { name: 'Purple', value: '#6b5b95' },
+  { name: 'Orange', value: '#b5651d' }, { name: 'Red', value: '#a8473a' }, { name: 'Graphite', value: '#555b61' },
+]
+const weekdays = [0, 1, 6].map(day => ({
+  value: String(day),
+  label: new Intl.DateTimeFormat(undefined, { weekday: 'long' }).format(new Date(2026, 10, 29 + day)),
+}))
+const clockPresets = ['EEE MMM d  h:mm a', 'h:mm a', 'E h:mm', 'E, d MMM H:mm', 'yyyy-MM-dd HH:mm']
+const shortcuts: [string, string][] = [
+  ['⌘K', 'Search apps'],
+  ['⌘S', 'Save (Text Editor, Notes)'],
+  ['⇧⌘S', 'Save a copy (Text Editor)'],
+  ['⇧⌘N', 'New folder (Files)'],
+  ['⌘O', 'Open the selected item (Files)'],
+  ['F2', 'Rename (Files)'],
+  ['⌘⌫', 'Delete (Files)'],
+  ['⌘X  ⌘C  ⌘V', 'Cut, copy and paste files (Files)'],
+  ['⌘N', 'New event (Calendar)'],
+  ['◀ ▶  ▲ ▼', 'Month and year (Calendar)'],
+  ['H J K L', 'Day and week (Calendar)'],
+  ['Space', 'Today (Calendar)'],
+  ['W  .  P', 'Week numbers, locations, pin (Calendar)'],
+]
+
+export function mount(host: HTMLElement, _context: AppContext): AppInstance {
+  const pane = state<Pane>('general')
+  const desktop = state<DesktopSettings>(loadDesktopSettings())
+  const calendar = state<CalendarSettings>(loadCalendarSettings())
+  const now = state(new Date())
+
+  const setDesktop = (change: Partial<DesktopSettings>) => {
+    desktop.value = { ...desktop.value, ...change }
+    saveDesktopSettings(desktop.value)
+  }
+  const setCalendar = (change: Partial<CalendarSettings>) => {
+    calendar.value = { ...calendar.value, ...change }
+    saveCalendarSettings(calendar.value)
+  }
+  const bind = <T>(get: () => T, set: (value: T) => void) => ({ get, set })
+  const heading = (title: string) => Text(title).font('title').accessibilityAddTraits('isHeader')
+
+  const general = () => VStack({ alignment: 'leading', spacing: 16 },
+    heading('General'),
+    Form(
+      Section('About',
+        LabeledContent('Desktop', 'Osota'),
+        LabeledContent('Browser', browserName()),
+        LabeledContent('Connection', connectionName()),
+        LabeledContent('Screen', `${screen.width} × ${screen.height} @ ${devicePixelRatio}×`),
+      ).className('settings-group'),
+      Section('Storage',
+        LabeledContent('Files and Terminal', 'Workspace on the Linux host'),
+        LabeledContent('Notes', 'Osota data folder on the host'),
+        LabeledContent('Calendar', 'Workspace/.osota/calendar.json'),
+        LabeledContent('Settings', 'This browser'),
+      ).className('settings-group'),
+    ),
+  )
+
+  const appearance = () => VStack({ alignment: 'leading', spacing: 16 },
+    heading('Appearance'),
+    Form(
+      Section('Accent colour',
+        HStack({ spacing: 10 },
+          ...accents.map(accent => Button(Text(''), () => setDesktop({ accent: accent.value }))
+            .buttonStyle('plain')
+            .background(accent.value)
+            .accessibilityLabel(accent.name)
+            .help(accent.name)
+            .accessibilityAddTraits('isSelected', () => desktop.value.accent === accent.value)
+            .className('settings-swatch')),
+          Spacer(),
+          ColorPicker('Custom accent colour', bind(() => desktop.value.accent, accent => setDesktop({ accent }))),
+        ).frame({ maxWidth: Infinity }),
+      ).className('settings-group'),
+      Section('Wallpaper',
+        HStack({ spacing: 10 },
+          ...(Object.keys(wallpapers) as Wallpaper[]).map(id => VStack({ spacing: 4 },
+            Button(Text(''), () => setDesktop({ wallpaper: id }))
+              .buttonStyle('plain')
+              .accessibilityLabel(`${wallpapers[id].label} wallpaper`)
+              .accessibilityAddTraits('isSelected', () => desktop.value.wallpaper === id)
+              .attribute('style', `background: ${wallpapers[id].css} center / cover`)
+              .className('settings-wallpaper'),
+            Text(wallpapers[id].label).font('caption').foregroundStyle(Color.secondary),
+          )),
+        ),
+      ).className('settings-group'),
+      Section('Transparency',
+        Toggle('Reduce transparency', bind(() => desktop.value.reduceTransparency, reduceTransparency => setDesktop({ reduceTransparency }))),
+      ).className('settings-group'),
+    ),
+  )
+
+  const dock = () => VStack({ alignment: 'leading', spacing: 16 },
+    heading('Desktop & Dock'),
+    Form(
+      Section('Dock',
+        HStack({ spacing: 12 },
+          Text('Size'),
+          Text('Small').font('caption').foregroundStyle(Color.secondary),
+          Slider(bind(() => desktop.value.dockIconSize, size => setDesktop({ dockIconSize: Math.round(size) })), [32, 64], 2)
+            .frame({ maxWidth: Infinity }),
+          Text('Large').font('caption').foregroundStyle(Color.secondary),
+        ).frame({ maxWidth: Infinity }),
+        Text(() => `Icons are ${desktop.value.dockIconSize} px. Windows keep clear of the dock at every size.`)
+          .font('caption').foregroundStyle(Color.secondary),
+      ).className('settings-group'),
+    ),
+  )
+
+  const datetime = () => VStack({ alignment: 'leading', spacing: 16 },
+    heading('Date & Time'),
+    Form(
+      Section('Menu bar clock',
+        HStack({ spacing: 8 },
+          TextField('Clock format', bind(() => calendar.value.clockPattern, clockPattern => setCalendar({ clockPattern })))
+            .monospaced().frame({ maxWidth: Infinity }),
+          Text(() => formatPattern(calendar.value.clockPattern, now.value) || ' ').fontWeight(600).lineLimit(1),
+        ).frame({ maxWidth: Infinity }),
+        HStack({ spacing: 4 }, ...clockPresets.map(pattern =>
+          Button(pattern, () => setCalendar({ clockPattern: pattern })).font('caption'))).className('settings-presets'),
+        Text('y year · M month · d day · E weekday · h/H hour · m minute · a AM/PM · w week · D day of year · \'text\' literal')
+          .font('caption').foregroundStyle(Color.secondary),
+      ).className('settings-group'),
+      Section('Calendar',
+        LabeledContent('Week starts on', Picker('Week starts on',
+          bind(() => String(calendar.value.firstDay), day => setCalendar({ firstDay: Number(day) })), weekdays)),
+        Toggle('Show week numbers', bind(() => calendar.value.showWeeks, showWeeks => setCalendar({ showWeeks }))),
+        Toggle('Show event locations', bind(() => calendar.value.showLocations, showLocations => setCalendar({ showLocations }))),
+      ).className('settings-group'),
+    ),
+  )
+
+  const keyboard = () => VStack({ alignment: 'leading', spacing: 16 },
+    heading('Keyboard'),
+    Form(
+      Section('Shortcuts',
+        ...shortcuts.map(([keys, action]) => HStack({ spacing: 12 },
+          Text(keys).monospaced().fontWeight(600).frame({ width: 110 }).multilineTextAlignment('leading'),
+          Text(action),
+          Spacer(),
+        ).frame({ maxWidth: Infinity })),
+      ).className('settings-group'),
+      Text('Each app’s shortcuts also appear beside its commands in the menu bar. Chrome keeps ⌘N, ⌘T and ⌘W for itself.')
+        .font('caption').foregroundStyle(Color.secondary),
+    ),
+  )
+
+  const pages: Record<Pane, () => View> = { general, appearance, dock, datetime, keyboard }
+  const sidebar = List(() => panes, item =>
+    Button(HStack({ spacing: 8 }, Image({ systemName: item.icon }).className('settings-pane-icon'), Text(item.label)),
+      () => { pane.value = item.id })
+      .buttonStyle('plain')
+      .accessibilityAddTraits('isSelected', () => pane.value === item.id)
+      .className('settings-pane'),
+  ).accessibilityLabel('Settings').padding(8)
+
+  const detail = ScrollView('vertical',
+    ...panes.map(item => pages[item.id]().hidden(() => pane.value !== item.id).frame({ maxWidth: Infinity })),
+  ).padding(20).frame({ maxWidth: Infinity, maxHeight: Infinity })
+
+  const view = NavigationSplitView({ sidebar, detail, sidebarWidth: 'clamp(150px, 32%, 200px)' }).className('os-surface settings-app')
+  const { dispose } = mountView(host, view)
+
+  // Keep this window in step with changes made elsewhere (calendar popover, another Settings window).
+  const refresh = () => { desktop.value = loadDesktopSettings(); calendar.value = loadCalendarSettings() }
+  window.addEventListener('osota-desktop-settings', refresh)
+  window.addEventListener('osota-calendar-settings', refresh)
+  const tick = window.setInterval(() => { now.value = new Date() }, 30_000)
+
+  const commands = [
+    CommandMenu('View',
+      ...panes.map(item => Button(item.label, () => { pane.value = item.id })),
+    ),
+    CommandMenu('Defaults',
+      Button('Reset Appearance and Dock', () => saveDesktopSettings({ ...defaultDesktopSettings })),
+      Button('Reset Date & Time', () => saveCalendarSettings({ ...defaultCalendarSettings })),
+    ),
+  ]
+
+  return {
+    commands,
+    dispose() {
+      window.removeEventListener('osota-desktop-settings', refresh)
+      window.removeEventListener('osota-calendar-settings', refresh)
+      window.clearInterval(tick)
+      dispose()
+    },
+  }
+}
+
+function browserName() {
+  const brand = (navigator as Navigator & { userAgentData?: { brands: { brand: string; version: string }[] } }).userAgentData?.brands
+    .find(item => !/not.?a.?brand|chromium/iu.test(item.brand))
+  if (brand) return `${brand.brand} ${brand.version}`
+  const match = /(Edg|Firefox|Chrome|Version)\/(\d+)/u.exec(navigator.userAgent)
+  return match ? `${{ Edg: 'Edge', Version: 'Safari' }[match[1]!] ?? match[1]} ${match[2]}` : 'Unknown'
+}
+
+function connectionName() {
+  const entry = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined
+  const protocol = entry?.nextHopProtocol
+  return protocol === 'h3' ? 'HTTP/3 (QUIC)' : protocol === 'h2' ? 'HTTP/2' : protocol ? protocol.toUpperCase() : 'Unknown'
+}
