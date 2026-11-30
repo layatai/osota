@@ -1,0 +1,64 @@
+/* Osota UI layout primitives. Stacks follow SwiftUI: VStack centers children horizontally,
+   HStack centers vertically, ZStack overlays them. Values come from the tokens in style.css. */
+.ui-vstack, .ui-hstack { display: flex; min-width: 0; min-height: 0; }
+.ui-vstack { flex-direction: column; align-items: center; }
+.ui-hstack { flex-direction: row; align-items: center; }
+.ui-zstack { display: grid; place-items: center; }
+.ui-zstack > * { grid-area: 1 / 1; }
+.ui-vstack[data-ui-align="leading"] { align-items: flex-start; }
+.ui-vstack[data-ui-align="trailing"] { align-items: flex-end; }
+.ui-hstack[data-ui-align="top"] { align-items: flex-start; }
+.ui-hstack[data-ui-align="bottom"] { align-items: flex-end; }
+.ui-hstack[data-ui-align="firstTextBaseline"] { align-items: baseline; }
+
+/* frame(maxWidth/maxHeight: .infinity): grow along the parent's main axis, stretch across it. */
+.ui-hstack > [data-ui-grow-x], .ui-vstack > [data-ui-grow-y] { flex: 1 1 0; }
+.ui-vstack > [data-ui-grow-x], .ui-hstack > [data-ui-grow-y] { align-self: stretch; }
+:not(.ui-hstack, .ui-vstack) > [data-ui-grow-x] { width: 100%; }
+:not(.ui-hstack, .ui-vstack) > [data-ui-grow-y] { height: 100%; }
+
+/* Wrapper made when a box modifier follows a paint modifier; centers like SwiftUI's frame. */
+.ui-box { display: flex; align-items: center; justify-content: center; min-width: 0; }
+[data-ui-align="leading"].ui-box { justify-content: flex-start; }
+[data-ui-align="trailing"].ui-box { justify-content: flex-end; }
+[data-ui-align="top"].ui-box { align-items: flex-start; }
+[data-ui-align="bottom"].ui-box { align-items: flex-end; }
+
+.ui-spacer { flex: 1 1 0; align-self: stretch; }
+.ui-divider { align-self: stretch; margin: 0; border: 0; border-top: 1px solid var(--line); }
+.ui-text { min-width: 0; }
+.ui-line-limit-1 { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+/* LazyVGrid with flexible columns takes the offered width, as in SwiftUI. */
+.ui-grid { display: grid; align-self: stretch; }
+.ui-list { display: flex; flex-direction: column; align-self: stretch; overflow: auto; }
+.ui-list > * { min-height: var(--row-height); }
+.ui-for-each { display: contents; }
+
+.ui-button {
+  --ui-tint: var(--accent);
+  min-height: 24px;
+  padding: 2px 8px;
+  border-radius: var(--radius-sm);
+  font: inherit;
+  cursor: pointer;
+}
+.ui-button:disabled { opacity: .45; cursor: default; }
+.ui-button--automatic, .ui-button--bordered { border: 1px solid var(--line); color: inherit; background: #fffdf6; }
+.ui-button--automatic:hover:enabled, .ui-button--bordered:hover:enabled { background: #eef1e8; }
+.ui-button--borderedProminent { border: 1px solid var(--ui-tint); color: #fff; background: var(--ui-tint); }
+.ui-button--borderedProminent:hover:enabled { filter: brightness(1.08); }
+.ui-button--plain { padding: 0; border: 0; color: inherit; background: none; }
+
+.ui-text-field {
+  min-height: 24px;
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  color: inherit;
+  background: #fffdf6;
+  font: inherit;
+}
+.ui-text-field:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
+
+.ui-toggle { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.ui-toggle-switch { accent-color: var(--accent); width: 16px; height: 16px; margin: 0; }
