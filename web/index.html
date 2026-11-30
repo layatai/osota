@@ -26,7 +26,10 @@
         <button class="menubar-icon" id="launcher-button" type="button" aria-label="Search apps" title="Search apps (⌘K)" aria-haspopup="dialog">
           <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><circle cx="6.5" cy="6.5" r="4.75" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="m10 10 4 4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
         </button>
-        <time id="desktop-clock" class="desktop-clock"></time>
+        <button class="menubar-calendar" id="calendar-button" type="button" aria-label="Calendar" aria-haspopup="dialog" aria-expanded="false" title="Calendar">
+          <span class="calendar-tile" id="calendar-day" aria-hidden="true"></span>
+          <time id="desktop-clock" class="desktop-clock"></time>
+        </button>
       </div>
     </header>
     <dialog class="launcher" id="launcher" aria-label="App launcher">

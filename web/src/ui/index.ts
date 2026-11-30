@@ -718,8 +718,13 @@ export function Stepper(label: Value<string>, value: Binding<number>, range: [nu
   ).frame({ maxWidth: Infinity });
 }
 
-export function DatePicker(label: string, date: Binding<string>): View {
-  return new View(() => { const node = input("date", "ui-text-field", label); twoWay(node, date, String, String, "change"); return node; });
+/** Value is "YYYY-MM-DD", or "HH:MM" with displayedComponents "hourAndMinute". */
+export function DatePicker(label: string, date: Binding<string>, options: { displayedComponents?: "date" | "hourAndMinute" } = {}): View {
+  return new View(() => {
+    const node = input(options.displayedComponents === "hourAndMinute" ? "time" : "date", "ui-text-field", label);
+    twoWay(node, date, String, String, "change");
+    return node;
+  });
 }
 export function ColorPicker(label: string, color: Binding<string>): View {
   return new View(() => { const node = input("color", "ui-color", label); twoWay(node, color, String, String); return node; });
