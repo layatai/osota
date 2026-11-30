@@ -8,7 +8,22 @@ export type AppContext = {
   openFile(path: string, location?: string): void;
 };
 
+// Global menu bar data. Apps build these with the SDK (CommandMenu / Button.keyboardShortcut);
+// main.ts renders them without importing the SDK, keeping the initial bundle small.
+export type Shortcut = { key: string; modifiers: ("command" | "shift" | "option" | "control")[] };
+export type Command = {
+  label: string;
+  action(): void;
+  shortcut?: Shortcut;
+  disabled?(): boolean;
+  danger?: boolean;
+  /** Shown in the menu, but the key is left to the browser (Cut, Copy, Paste…). */
+  native?: boolean;
+} | null;
+export type CommandMenu = { title: string; items: Command[] };
+
 export type AppInstance = {
+  commands?: CommandMenu[];
   dispose?(): void;
   canClose?(): boolean;
   activate?(): void;

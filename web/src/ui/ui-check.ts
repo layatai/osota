@@ -1,7 +1,10 @@
 // Browser check for the SDK core (Bun has no DOM). Run it with:
 //   npx esbuild src/ui/ui-check.ts --bundle --format=esm --loader:.css=css --outfile=/tmp/ui-check.js
 // then import that file from any page and read `window.uiCheck`: every value should be true.
-import { Button, ForEach, mount, state, Text, TextField, Toggle, VStack } from "./index";
+import {
+  Button, CommandMenu, Divider, DisclosureGroup, ForEach, mount, Picker, Slider, state, Stepper, Table, TableColumn, TabView,
+  Text, TextEditor, TextField, Toggle, VStack,
+} from "./index";
 
 const results: Record<string, boolean> = {};
 const host = document.createElement("div");
@@ -80,6 +83,60 @@ results.disposeStopsUpdates = detached.textContent === "n=4" && !host.contains(e
   off.value = false;
   box.click();
   results.reenabledToggleWorks = !box.disabled && flag.value === true;
+  done();
+}
+
+// Newer components.
+{
+  const rows = state([{ id: "a" }, { id: "b" }]);
+  const picked = state<string | undefined>(undefined);
+  const opened: string[] = [];
+  const choice = state("two");
+  const level = state(1);
+  const expanded = state(false);
+  const tab = state(0);
+  const presented = state(false);
+  const changes: number[] = [];
+  const doc = state("hello");
+  const caret = state({ start: 0, end: 0 });
+  const { element: el, dispose: done } = mount(host, VStack(
+    Table(() => rows.value, { id: (r) => r.id, selection: picked.binding, onOpen: (r) => opened.push(r.id), columns: [TableColumn("Id", (r: { id: string }) => r.id)] }),
+    Picker("Pick", choice.binding, ["one", "two"]),
+    Stepper("Level", level.binding, [0, 2]),
+    Slider(level.binding, [0, 2], 1),
+    DisclosureGroup("More", expanded.binding, Text("hidden")),
+    TabView([{ label: "A", content: Text("tab a") }, { label: "B", content: Text("tab b") }], tab.binding),
+    TextEditor(doc.binding, { selection: caret.binding }),
+    Text("x").onChange(() => level.value, (v) => changes.push(v)),
+  ).sheet(presented.binding, () => Text("in sheet")));
+  const rowsEl = [...el.querySelectorAll("tr[data-id]")] as HTMLElement[];
+  rowsEl[1].click();
+  rowsEl[1].dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+  results.tableSelectAndOpen = picked.value === "b" && rowsEl[1].getAttribute("aria-selected") === "true" && opened[0] === "b";
+  const select = el.querySelector("select") as HTMLSelectElement;
+  select.value = "one";
+  select.dispatchEvent(new Event("change"));
+  results.pickerBinding = choice.value === "one";
+  (el.querySelector("[aria-label=Increment]") as HTMLButtonElement).click();
+  results.stepperClampsAndDisables = level.value === 2 && (el.querySelector("[aria-label=Increment]") as HTMLButtonElement).disabled;
+  results.sliderFollows = (el.querySelector("input[type=range]") as HTMLInputElement).value === "2";
+  results.onChangeFires = changes.join() === "2";
+  expanded.value = true;
+  results.disclosureBinding = (el.querySelector("details") as HTMLDetailsElement).open;
+  tab.value = 1;
+  const panels = [...el.querySelectorAll("[role=tabpanel]")] as HTMLElement[];
+  results.tabsSwitch = panels[0].hidden && !panels[1].hidden;
+  caret.value = { start: 2, end: 4 };
+  const area = el.querySelector("textarea") as HTMLTextAreaElement;
+  results.textEditorSelection = area.selectionStart === 2 && area.selectionEnd === 4;
+  presented.value = true;
+  const dialog = el.querySelector("dialog") as HTMLDialogElement;
+  results.sheetOpens = dialog.open;
+  dialog.close();
+  await new Promise((resolve) => setTimeout(resolve)); // "close" fires on the next task
+  results.sheetCloseUpdatesBinding = !presented.binding.get();
+  const menu = CommandMenu("File", Button("Save", () => {}).keyboardShortcut("s").disabled(() => level.value > 1), Divider());
+  results.commandMenuReadsButtons = menu.items[0]?.label === "Save" && menu.items[0]?.shortcut?.key === "s" && menu.items[0]?.disabled?.() === true && menu.items[1] === null;
   done();
 }
 

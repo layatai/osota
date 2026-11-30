@@ -1,6 +1,6 @@
 # Osota UI: a SwiftUI-style view SDK for the browser desktop
 
-Status: design plus prototype. The prototype is `web/src/ui/`, and Calculator (`web/src/apps/calculator.ts`) is ported to it.
+Status: implemented. The SDK is `web/src/ui/`. All five apps use it: Files, Text Editor, Notes and Calculator fully, and Terminal for its footer and menu (xterm.js keeps the screen). Apps publish their menus to the global menu bar through it.
 
 ## Why
 
@@ -15,7 +15,7 @@ Osota UI gives app code SwiftUI's shape: declarative views, stacks, chained modi
 
 **Goals**
 - **SwiftUI's vocabulary and semantics** where the web allows it. That covers view names, modifier names, the default stack alignment and spacing, the meaning of `frame(maxWidth: .infinity)`, and the fact that modifier order matters.
-- **No dependencies and a small size.** The prototype is about 300 lines of TypeScript plus 70 lines of CSS, and it loads with the app that uses it, not in the initial bundle.
+- **No dependencies and a small size.** The SDK script is a 16.6 KB minified chunk that loads with the first app, not in the initial bundle. Its stylesheet, about 2 KB gzipped, is loaded by `main.ts`, because Bun emits a colliding CSS chunk when several lazy apps import it.
 - **Fast enough for the frame gate** (p95 ≤ 20 ms while dragging with all apps open). There is no virtual DOM: `mount()` builds the DOM once, and a `State` change touches only the attributes or text that read it.
 - **Accessible by default.** Real `<button>`, `<input>` and `role="switch"` elements are used, and SwiftUI's accessibility modifiers map to ARIA.
 - **Built on the tokens** in `style.css`: fonts, colours, spacing and radii.
@@ -102,16 +102,42 @@ const { element, dispose } = mount(host, view);
 
 The ported Calculator in `web/src/apps/calculator.ts` is the full working example. Its calculation logic and tests are unchanged.
 
-## Migration plan
+## Components
 
-1. **Prototype (this PR).** The core, stacks, Text, Button, TextField, Toggle, ForEach/List and LazyVGrid, with Calculator ported. App stylesheets stay in use through `.className()` during migration.
-2. **Notes.** List plus a detail view, which exercises `List` selection and two-way text binding. Add `.onChange(of:)` and `@FocusState`-style focus.
-3. **Text Editor toolbar and status bar.** Add `Menu`, `Picker` and `.keyboardShortcut`.
-4. **Files.** This is the large one. Add `Table` with keyed row diffing, replacing `ForEach`'s whole-list re-render, plus drag and drop modifiers.
-5. **Terminal stays imperative.** xterm.js owns its DOM. Only its footer moves to Osota UI.
-6. **Drop `.className()`** once each app's styles come from modifiers and tokens.
+| Group | Osota UI |
+|---|---|
+| Layout | `VStack`, `HStack`, `ZStack`, `LazyVStack`, `LazyHStack`, `Grid` + `GridRow`, `LazyVGrid`, `LazyHGrid`, `ScrollView`, `Spacer`, `Divider`, `Group` |
+| Containers | `NavigationSplitView`, `TabView`, `Form`, `Section`, `GroupBox`, `DisclosureGroup`, `LabeledContent` |
+| Content | `Text`, `Label`, `Image(systemName:)`, `ContentUnavailableView`, `ProgressView`, `Gauge`, `Link` |
+| Controls | `Button` (with `role`), `Toggle`, `TextField`, `SecureField`, `TextEditor` (with selection binding), `Picker`, `Menu`, `Slider`, `Stepper`, `DatePicker`, `ColorPicker` |
+| Collections | `ForEach`, `List`, `Table` + `TableColumn` (single selection, keyboard row navigation, double-click or Enter to open) |
+| Presentation | `.sheet`, `.alert`, `.confirmationDialog`, `.contextMenu`, `.toolbar`, `.overlay` |
+| Events | `.onTapGesture(count:)`, `.onKeyPress`, `.onSubmit`, `.onChange(of:)`, `.onAppear`, `.onDisappear`, `.task`, `.keyboardShortcut`, `.focused`, `.onDrag`, `.dropDestination` |
+| Commands | `CommandMenu` reads `Button`s with `.keyboardShortcut` and `.disabled`, and `Divider()`s |
 
-Each step re-runs the frame gate and the cold-load gate. Osota UI must stay out of the initial bundle: it is imported by apps, which load lazily, not by `main.ts`.
+`Image(systemName:)` draws Osota's own 16 px icons under SF Symbol names, with no Apple assets. Unknown names render empty. Three modifiers are Osota extensions with no SwiftUI equivalent: `.readOnly`, `.attribute` and `.className`. The last two exist for migration styling.
+
+## Global menu bar
+
+The menu bar follows macOS: the **Osota** menu (Search Apps… and the app list), then the focused app's **bold name** menu (Hide, Close), then the app's own menus, then **Edit** and **Window**.
+- **How apps declare menus:** with SwiftUI's `CommandMenu`. The commands go on `AppInstance.commands` as plain data (`Command` / `CommandMenu` in `shared.ts`), so `main.ts` renders them without importing the SDK.
+- **When items are read:** each time a menu opens, so disabled states are always current.
+- **Shortcuts:** they run while focus is in that app's window. A disabled command leaves the key to the browser, so ⌘⌫ still deletes text in a field.
+- **Default Edit menu:** Undo, Redo, Cut, Copy, Paste and Select All, left to the browser's native keys. An app can replace it: Files uses the Edit menu for file copy and paste, and Calculator for copying the result.
+- **Hovering:** once one menu is open, moving the pointer to another title switches to it.
+- **Shortcuts Chrome won't hand to the page:** ⌘N, ⌘T and ⌘W are reserved, so menus avoid them. Examples: New Note has no shortcut, and New Folder is ⇧⌘N.
+
+## Migration status
+
+| App | State |
+|---|---|
+| Calculator | Fully on Osota UI. Edit menu: Copy Result, Paste, Clear. |
+| Notes | `NavigationSplitView` with `List` and a detail view. `.confirmationDialog` for delete. File menu with ⌘S. |
+| Text Editor | Toolbar, conflict banner, `TextEditor` with selection binding, `.sheet` for Save a Copy. File menu: ⌘S, ⇧⌘S, Reload. |
+| Files | `NavigationSplitView` (picker on narrow windows), `Table`, drag-and-drop moves, `.contextMenu` and a `.sheet` for New/Rename/Delete. File and Edit menus (⇧⌘N, ⌘O, F2, ⌘⌫, ⌘X/⌘C/⌘V). |
+| Terminal | xterm.js stays imperative. Its footer and Shell menu (Reconnect, Clear Scrollback, Reset) use Osota UI. |
+
+App stylesheets still provide some looks through `.className()`: the conflict banner, status bar, Notes fields and Calculator keys. Moving those into modifiers and tokens is the remaining clean-up.
 
 ## Testing
 
@@ -126,7 +152,9 @@ Each step re-runs the frame gate and the cold-load gate. Osota UI must stay out 
   - Rows replaced by a list stay disposed, even when they read the same state as the list.
   - `.disabled()` reaches the input inside a Toggle.
 
-  Run it per the header comment. All 14 checks pass. When a DOM test runner is added, the check becomes a regular test.
+  - The newer components: Table selection and open, Picker, Stepper clamping, Slider, `onChange`, DisclosureGroup, TabView, TextEditor selection, sheet open and close, and CommandMenu reading Buttons.
+
+  Run it per the header comment, in a visible tab, because background tabs delay dialog events. All 25 checks pass. When a DOM test runner is added, the check becomes a regular test.
 
 ## Open questions
 

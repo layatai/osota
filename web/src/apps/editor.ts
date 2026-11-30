@@ -1,233 +1,219 @@
-import { APIError, element, json, request, withQuery, type AppContext, type AppInstance } from '../shared'
+import { APIError, json, request, withQuery, type AppContext, type AppInstance } from '../shared'
+import {
+  Button, Color, CommandMenu, ContentUnavailableView, Divider, HStack, mount as mountView, Spacer, state, Text,
+  TextEditor, TextField, VStack, type TextSelection,
+} from '../ui'
 
 type TextDocument = { content: string; version: string }
 const fileURL = (path: string, location: string) => withQuery('/api/file', { path, location })
+const errorColor = '#8a3f34'
 
 export function mount(host: HTMLElement, context: AppContext): AppInstance {
-  const app = element('div', 'os-surface os-editor')
-  const toolbar = element('header', 'os-editor-toolbar')
-  const titleBlock = element('div', 'os-editor-heading')
-  const title = element('h2', 'os-file-title', 'Text Editor')
-  const pathLabel = element('div', 'os-files-path')
-  titleBlock.append(title, pathLabel)
-  const open = element('button', 'os-action', 'Open Files')
-  const save = element('button', 'os-action os-action-primary', 'Save')
-  open.type = save.type = 'button'
-  open.addEventListener('click', () => context.openApp('files'))
-  toolbar.append(titleBlock, open, save)
-
-  const notice = element('div', 'os-conflict')
-  const noticeText = element('span', '', 'This file changed on disk. Your draft is still here.')
-  noticeText.setAttribute('role', 'status')
-  const reload = element('button', 'os-action', 'Reload file')
-  const copy = element('button', 'os-action', 'Save a copy')
-  reload.type = copy.type = 'button'
-  notice.append(noticeText, reload, copy)
-
-  const empty = element('div', 'os-app-empty')
-  const emptyIcon = element('span', 'os-empty-glyph os-editor-empty-glyph')
-  emptyIcon.setAttribute('aria-hidden', 'true')
-  empty.append(emptyIcon, element('p', '', 'Open a file to edit it.'))
-  const textarea = element('textarea', 'os-code-input')
-  textarea.spellcheck = false
-  textarea.autocapitalize = 'off'
-  textarea.setAttribute('aria-label', 'File contents')
-  const footer = element('footer', 'os-status os-editor-status')
-  const state = element('span')
-  state.setAttribute('role', 'status')
-  const position = element('span', 'os-code-position')
-  footer.append(state, position)
-
-  const dialog = element('dialog', 'os-dialog')
-  dialog.setAttribute('aria-labelledby', 'os-copy-heading')
-  const form = element('form', 'os-dialog-body')
-  const dialogTitle = element('h2', '', 'Save a copy')
-  dialogTitle.id = 'os-copy-heading'
-  const copyLabel = element('label', 'os-label', 'File path')
-  const copyPath = element('input', 'os-input')
-  copyPath.required = true
-  copyPath.autocomplete = 'off'
-  copyLabel.append(copyPath)
-  const copyError = element('p', 'os-error')
-  copyError.setAttribute('role', 'alert')
-  const dialogActions = element('div', 'os-dialog-actions')
-  const cancelCopy = element('button', 'os-action', 'Cancel')
-  cancelCopy.type = 'button'
-  cancelCopy.addEventListener('click', () => dialog.close())
-  const confirmCopy = element('button', 'os-action os-action-primary', 'Save copy')
-  confirmCopy.type = 'submit'
-  dialogActions.append(cancelCopy, confirmCopy)
-  form.append(dialogTitle, copyLabel, copyError, dialogActions)
-  dialog.append(form)
-  app.append(toolbar, notice, empty, textarea, footer, dialog)
-  host.append(app)
-
-  let path = ''
-  let location = 'Workspace'
-  let baseline: TextDocument | undefined
+  const path = state('')
+  const location = state('Workspace')
+  const baseline = state<TextDocument | undefined>(undefined)
+  const text = state('')
+  const selection = state<TextSelection>({ start: 0, end: 0 })
+  const busy = state(false)
+  const conflicted = state(false)
+  const message = state<{ text: string; error: boolean } | undefined>(undefined)
+  const focused = state(false)
+  const copying = state(false)
+  const copyPath = state('')
+  const copyError = state('')
   let operation: AbortController | undefined
   let inspecting = false
-  let busy = false
-  let conflicted = false
   let disposed = false
 
-  const dirty = () => !!baseline && baseline.content !== textarea.value
-
-  function draw(message?: string, error = false) {
-    const editing = !!baseline
-    const name = path.split('/').at(-1)
-    title.textContent = name || 'Text Editor'
-    pathLabel.textContent = path ? `${location}/${path}` : ''
-    empty.hidden = editing
-    textarea.hidden = !editing
-    textarea.readOnly = busy && !dialog.open
-    save.disabled = busy || !dirty() || conflicted
-    reload.disabled = copy.disabled = busy
-    notice.hidden = !conflicted
-    state.textContent = message ?? (editing ? dirty() ? 'Unsaved changes' : 'Saved' : '')
-    state.classList.toggle('os-error', error)
-    updatePosition()
-  }
-
-  function updatePosition() {
-    if (!baseline) {
-      position.textContent = ''
-      return
-    }
-    const before = textarea.value.slice(0, textarea.selectionStart)
-    const line = before.split('\n').length
-    const column = before.length - before.lastIndexOf('\n')
-    position.textContent = `Ln ${line}, Col ${column} · UTF-8`
-  }
+  const editing = () => !!baseline.value
+  const dirty = () => !!baseline.value && baseline.value.content !== text.value
+  const canSave = () => editing() && dirty() && !busy.value && !conflicted.value
+  const say = (text: string, error = false) => { message.value = { text, error } }
 
   function canClose() {
-    return !busy && (!dirty() || window.confirm('Discard your unsaved changes?'))
+    return !busy.value && (!dirty() || window.confirm('Discard your unsaved changes?'))
   }
 
   function setFile(nextPath: string, nextLocation: string, next: TextDocument) {
-    path = nextPath
-    location = nextLocation
-    baseline = next
-    textarea.value = next.content
-    conflicted = false
+    path.value = nextPath
+    location.value = nextLocation
+    baseline.value = next
+    text.value = next.content
+    conflicted.value = false
   }
 
   async function load(nextPath: string, nextLocation: string) {
     operation?.abort()
     const controller = new AbortController()
     operation = controller
-    busy = true
-    draw('Opening file…')
-    let message: string | undefined
+    busy.value = true
+    say('Opening file…')
+    let failure: string | undefined
     try {
       const next = await request<TextDocument>(fileURL(nextPath, nextLocation), { signal: controller.signal })
       if (!controller.signal.aborted) setFile(nextPath, nextLocation, next)
     } catch (error) {
-      if (!controller.signal.aborted) message = errorText(error)
+      if (!controller.signal.aborted) failure = errorText(error)
     } finally {
       if (operation === controller && !disposed) {
-        busy = false
-        draw(message, !!message)
-        if (!message) textarea.focus()
+        busy.value = false
+        message.value = failure ? { text: failure, error: true } : undefined
+        if (!failure) {
+          selection.value = { start: 0, end: 0 }
+          focused.value = true
+        }
       }
     }
   }
 
   async function saveFile() {
-    if (!baseline || !dirty() || busy || conflicted) return
-    busy = true
-    draw('Saving…')
-    let message: string | undefined
+    const base = baseline.value
+    if (!base || !canSave()) return
+    busy.value = true
+    say('Saving…')
+    let failure: string | undefined
     try {
-      baseline = await request<TextDocument>(fileURL(path, location), json('PUT', { content: textarea.value, version: baseline.version }))
+      baseline.value = await request<TextDocument>(fileURL(path.value, location.value), json('PUT', { content: text.value, version: base.version }))
     } catch (error) {
       if (error instanceof APIError && error.status === 409) {
-        conflicted = true
-        message = 'File changed on disk'
-      } else message = errorText(error)
+        conflicted.value = true
+        failure = 'File changed on disk'
+      } else failure = errorText(error)
     } finally {
-      busy = false
-      draw(message, !!message)
+      busy.value = false
+      message.value = failure ? { text: failure, error: true } : undefined
     }
   }
 
   async function checkDisk() {
-    if (disposed || busy || inspecting || conflicted || !baseline || document.hidden || !host.getClientRects().length) return
-    const expected = baseline
-    const checkedPath = path
-    const checkedLocation = location
+    const expected = baseline.value
+    if (disposed || busy.value || inspecting || conflicted.value || !expected || document.hidden || !host.getClientRects().length) return
+    const checkedPath = path.value
+    const checkedLocation = location.value
+    const unchanged = () => !disposed && !busy.value && baseline.value === expected && path.value === checkedPath && location.value === checkedLocation
     inspecting = true
     try {
       const next = await request<TextDocument>(fileURL(checkedPath, checkedLocation))
-      if (disposed || busy || baseline !== expected || path !== checkedPath || location !== checkedLocation || next.version === expected.version) return
+      if (!unchanged() || next.version === expected.version) return
       if (dirty()) {
-        conflicted = true
-        draw('File changed on disk', true)
+        conflicted.value = true
+        say('File changed on disk', true)
       } else {
-        const start = textarea.selectionStart
-        const end = textarea.selectionEnd
+        const kept = selection.value
         setFile(checkedPath, checkedLocation, next)
-        textarea.setSelectionRange(start, end)
-        draw('Updated from disk')
+        selection.value = kept
+        say('Updated from disk')
       }
     } catch (error) {
-      if (!disposed && !busy && baseline === expected && path === checkedPath && location === checkedLocation && error instanceof APIError && (error.status === 404 || error.status === 415)) {
-        conflicted = true
-        draw('File is no longer available as text', true)
+      if (unchanged() && error instanceof APIError && (error.status === 404 || error.status === 415)) {
+        conflicted.value = true
+        say('File is no longer available as text', true)
       }
     } finally {
       inspecting = false
     }
   }
 
-  const refreshTimer = window.setInterval(() => void checkDisk(), 2_000)
-  reload.addEventListener('click', () => {
-    if (path && canClose()) void load(path, location)
-  })
-  copy.addEventListener('click', () => {
-    const suffix = path.lastIndexOf('.')
-    copyPath.value = suffix > path.lastIndexOf('/') + 1 ? `${path.slice(0, suffix)}-copy${path.slice(suffix)}` : `${path}-copy`
-    copyError.textContent = ''
-    dialog.showModal()
-    copyPath.select()
-  })
-  dialog.addEventListener('cancel', event => { if (busy) event.preventDefault() })
-  form.addEventListener('submit', async event => {
-    event.preventDefault()
-    const destination = copyPath.value.trim()
-    if (!destination || busy) return
-    busy = true
-    confirmCopy.disabled = cancelCopy.disabled = true
-    copyError.textContent = ''
-    try {
-      const saved = await request<TextDocument>(fileURL(destination, location), json('PUT', { content: textarea.value, version: '' }))
-      setFile(destination, location, saved)
-      dialog.close()
-      textarea.focus()
-    } catch (error) {
-      copyError.textContent = errorText(error)
-    } finally {
-      busy = false
-      confirmCopy.disabled = cancelCopy.disabled = false
-      draw()
-    }
-  })
-  save.addEventListener('click', () => void saveFile())
-  textarea.addEventListener('input', () => draw())
-  textarea.addEventListener('select', updatePosition)
-  textarea.addEventListener('keyup', updatePosition)
-  textarea.addEventListener('click', updatePosition)
-  app.addEventListener('keydown', event => {
-    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
-      event.preventDefault()
-      void saveFile()
-    }
-  })
+  function reload() {
+    if (path.value && canClose()) void load(path.value, location.value)
+  }
 
-  draw()
+  function startCopy() {
+    if (!editing()) return
+    const current = path.value
+    const suffix = current.lastIndexOf('.')
+    copyPath.value = suffix > current.lastIndexOf('/') + 1 ? `${current.slice(0, suffix)}-copy${current.slice(suffix)}` : `${current}-copy`
+    copyError.value = ''
+    copying.value = true
+  }
+
+  async function saveCopy() {
+    const destination = copyPath.value.trim()
+    if (!destination || busy.value) return
+    busy.value = true
+    copyError.value = ''
+    try {
+      const saved = await request<TextDocument>(fileURL(destination, location.value), json('PUT', { content: text.value, version: '' }))
+      setFile(destination, location.value, saved)
+      message.value = undefined
+      copying.value = false
+      focused.value = true
+    } catch (error) {
+      copyError.value = errorText(error)
+    } finally {
+      busy.value = false
+    }
+  }
+
+  const position = () => {
+    if (!editing()) return ''
+    const before = text.value.slice(0, selection.value.start)
+    return `Ln ${before.split('\n').length}, Col ${before.length - before.lastIndexOf('\n')} · UTF-8`
+  }
+  const statusText = () => message.value?.text ?? (editing() ? dirty() ? 'Unsaved changes' : 'Saved' : '')
+
+  const copySheet = () => VStack({ alignment: 'leading', spacing: 12 },
+    Text('Save a copy').font('title2').accessibilityAddTraits('isHeader'),
+    VStack({ alignment: 'leading', spacing: 4 },
+      Text('File path').fontWeight(600),
+      TextField('File path', copyPath.binding).onSubmit(() => void saveCopy()).frame({ maxWidth: Infinity }),
+    ).frame({ maxWidth: Infinity }),
+    Text(() => copyError.value).foregroundStyle(errorColor).hidden(() => !copyError.value),
+    HStack({ spacing: 8 },
+      Spacer(),
+      Button('Cancel', () => { copying.value = false }, { role: 'cancel' }).disabled(() => busy.value),
+      Button('Save copy', () => void saveCopy()).buttonStyle('borderedProminent').disabled(() => busy.value || !copyPath.value.trim()),
+    ).frame({ maxWidth: Infinity }),
+  ).padding(16)
+
+  const view = VStack({ spacing: 0 },
+    HStack({ spacing: 4 },
+      VStack({ alignment: 'leading', spacing: 0 },
+        Text(() => path.value.split('/').at(-1) || 'Text Editor').font('title2').lineLimit(1),
+        Text(() => `${location.value}/${path.value}`).font('caption').foregroundStyle(Color.secondary).lineLimit(1).hidden(() => !path.value),
+      ).frame({ maxWidth: Infinity, alignment: 'leading' }),
+      Button('Open Files', () => context.openApp('files')),
+      Button('Save', () => void saveFile()).buttonStyle('borderedProminent').disabled(() => !canSave()),
+    ).frame({ maxWidth: Infinity, minHeight: 40 }).padding(12, 'horizontal'),
+    HStack({ spacing: 4 },
+      Text('This file changed on disk. Your draft is still here.').accessibilityAddTraits('updatesFrequently'),
+      Spacer(),
+      Button('Reload file', reload).disabled(() => busy.value),
+      Button('Save a copy', startCopy).disabled(() => busy.value),
+    ).className('os-conflict').frame({ maxWidth: Infinity }).hidden(() => !conflicted.value),
+    Divider(),
+    ContentUnavailableView('No file open', { systemImage: 'doc.text', description: 'Open a file to edit it.' }).hidden(editing),
+    TextEditor(text.binding, { selection: selection.binding, label: 'File contents' })
+      .focused(focused.binding)
+      .readOnly(() => busy.value && !copying.value)
+      .hidden(() => !editing())
+      .frame({ maxWidth: Infinity, maxHeight: Infinity }),
+    HStack({ spacing: 8 },
+      Text(statusText).foregroundStyle(() => message.value?.error ? errorColor : Color.secondary).accessibilityAddTraits('updatesFrequently'),
+      Spacer(),
+      Text(position).monospaced(),
+    ).className('os-status').frame({ maxWidth: Infinity }),
+  )
+    .sheet(copying.binding, copySheet, { interactiveDismissDisabled: () => busy.value })
+    .className('os-surface os-editor')
+
+  const { dispose } = mountView(host, view)
+  const refreshTimer = window.setInterval(() => void checkDisk(), 2_000)
+
+  const commands = [
+    CommandMenu('File',
+      Button('Open Files…', () => context.openApp('files')),
+      Divider(),
+      Button('Save', () => void saveFile()).keyboardShortcut('s').disabled(() => !canSave()),
+      Button('Save a Copy…', startCopy).keyboardShortcut('s', ['shift', 'command']).disabled(() => busy.value || !editing()),
+      Button('Reload from Disk', reload).disabled(() => busy.value || !editing()),
+    ),
+  ]
+
   return {
+    commands,
     openFile(nextPath, nextLocation = 'Workspace') {
-      if ((nextPath !== path || nextLocation !== location) && canClose()) void load(nextPath, nextLocation)
+      if ((nextPath !== path.value || nextLocation !== location.value) && canClose()) void load(nextPath, nextLocation)
     },
     activate() { void checkDisk() },
     canClose,
@@ -235,7 +221,7 @@ export function mount(host: HTMLElement, context: AppContext): AppInstance {
       disposed = true
       operation?.abort()
       window.clearInterval(refreshTimer)
-      if (dialog.open) dialog.close()
+      dispose()
     },
   }
 }

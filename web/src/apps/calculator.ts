@@ -1,5 +1,5 @@
 import { type AppContext, type AppInstance } from '../shared'
-import { Button, LazyVGrid, mount as mountView, state, Text, VStack } from '../ui'
+import { Button, CommandMenu, Divider, LazyVGrid, mount as mountView, state, Text, VStack } from '../ui'
 
 type Operator = '+' | '−' | '×' | '÷'
 
@@ -114,5 +114,15 @@ export function mount(host: HTMLElement, _context: AppContext): AppInstance {
     })
 
   const { element, dispose } = mountView(host, view)
-  return { activate() { if (!host.contains(document.activeElement)) element.focus() }, dispose }
+  const commands = [
+    CommandMenu('Edit',
+      Button('Copy Result', () => void navigator.clipboard.writeText(value.value)).keyboardShortcut('c'),
+      Button('Paste', () => void navigator.clipboard.readText().then(text => {
+        for (const key of text.trim().replace(/[*/-]/gu, k => keyboardKeys[k] ?? k)) if (keys.includes(key)) press(key)
+      })).keyboardShortcut('v'),
+      Divider(),
+      Button('Clear', () => press('AC')),
+    ),
+  ]
+  return { commands, activate() { if (!host.contains(document.activeElement)) element.focus() }, dispose }
 }

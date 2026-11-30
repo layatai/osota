@@ -1,217 +1,74 @@
-import { bindContextMenu, showContextMenu, type MenuItem } from '../context-menu'
-import { element, json, request, withQuery, type AppContext, type AppInstance } from '../shared'
+import type { MenuItem } from '../context-menu'
+import { json, request, withQuery, type AppContext, type AppInstance } from '../shared'
+import {
+  Button, Color, CommandMenu, Divider, HStack, Image, Label, Link, List, Menu, mount as mountView, NavigationSplitView,
+  Picker, Spacer, state, Table, TableColumn, Text, TextField, View, VStack,
+} from '../ui'
 
 type Entry = { name: string; path: string; kind: 'file' | 'folder' | 'other'; size: number; modified: string }
 type Operation = 'copy' | 'move'
 type TransferItem = { entry: Entry; location: string; operation: Operation }
 type Destination = { folder: string; location: string }
-let clipboard: TransferItem | undefined
+type DialogMode = 'file' | 'folder' | 'delete' | 'rename'
+// Shared by every Files window, like the Finder pasteboard.
+const clipboard = state<TransferItem | undefined>(undefined)
 const dragType = 'application/x-osota-file'
 const modifiedDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' })
 const fileURL = (path: string, location: string) => withQuery('/api/file', { path, location })
-
-function button(label: string, action: () => void, variant = '') {
-  const node = element('button', `os-action ${variant}`, label)
-  node.type = 'button'
-  node.addEventListener('click', action)
-  return node
-}
+const errorColor = '#8a3f34'
 
 export function mount(host: HTMLElement, context: AppContext): AppInstance {
-  const app = element('div', 'os-surface os-files')
-  const sidebar = element('nav', 'os-sidebar')
-  sidebar.setAttribute('aria-label', 'File locations')
-  const terminal = button('Open Terminal', () => context.openApp('terminal'), 'os-location os-location-terminal')
-  const locationButtons = new Map<string, HTMLButtonElement>()
-  const locationPicker = element('select', 'os-location-picker')
-  locationPicker.setAttribute('aria-label', 'File location')
-  locationPicker.hidden = true
-  locationPicker.addEventListener('change', () => {
-    const next = locationPicker.value
-    locationPicker.value = location
-    void navigate('.', false, next)
-  })
-  sidebar.append(terminal)
-
-  function addLocation(label: string) {
-    const shortcut = button(label, () => void navigate('.', false, label), 'os-location')
-    const icon = element('span', 'os-file-glyph os-glyph-folder')
-    icon.setAttribute('aria-hidden', 'true')
-    shortcut.prepend(icon)
-    locationButtons.set(label, shortcut)
-    sidebar.insertBefore(shortcut, terminal)
-    acceptDrop(shortcut, () => ({ folder: '.', location: label }))
-    locationPicker.append(new Option(label, label))
-    locationPicker.hidden = locationButtons.size < 2
-  }
-  addLocation('Workspace')
-
-  const main = element('section', 'os-box-main')
-  main.tabIndex = -1
-  const heading = element('h2', 'os-files-title', 'Workspace')
-  const pathLabel = element('span', 'os-files-path', '/')
-  const pathBar = element('div', 'os-path-bar')
-  const goUp = button('↑', () => void navigate(parent(directory)), 'os-icon-action')
-  goUp.title = 'Parent folder'
-  goUp.setAttribute('aria-label', 'Parent folder')
-  acceptDrop(goUp, () => ({ folder: parent(directory), location }))
-  const refresh = button('↻', () => void navigate(directory), 'os-icon-action')
-  refresh.title = 'Refresh files'
-  refresh.setAttribute('aria-label', 'Refresh files')
-  const pathName = element('div', 'os-path-name')
-  pathName.append(heading, pathLabel)
-  pathBar.append(goUp, pathName, locationPicker, refresh)
-
-  const toolbar = element('div', 'os-toolbar')
-  toolbar.setAttribute('aria-label', 'File actions')
-  const upload = element('input')
-  upload.type = 'file'
-  upload.hidden = true
-  const newFile = button('New file', () => showDialog('file'), 'os-action-primary')
-  const newFolder = button('New folder', () => showDialog('folder'))
-  const uploadButton = button('Upload', () => upload.click())
-  const openButton = button('Open', () => { if (selected) open(selected) })
-  const download = element('a', 'os-action', 'Download')
-  download.download = ''
-  const remove = button('Delete', () => showDialog('delete'), 'os-action-danger')
-  const paste = button('Paste', () => void pasteInto(directory))
-  const more = button('Actions', () => {
-    if (selected) showContextMenu(more, 'File actions', itemActions(selected))
-  })
-  more.setAttribute('aria-haspopup', 'menu')
-  toolbar.append(newFile, newFolder, uploadButton, openButton, download, remove, paste, more, upload)
-
-  const tableScroll = element('div', 'os-table-scroll')
-  const table = element('table', 'os-file-table')
-  table.setAttribute('aria-label', 'Workspace files')
-  const head = table.createTHead().insertRow()
-  for (const label of ['Name', 'Modified', 'Size']) {
-    const cell = element('th', '', label)
-    cell.scope = 'col'
-    head.append(cell)
-  }
-  const body = table.createTBody()
-  tableScroll.append(table)
-  const status = element('footer', 'os-status')
-  status.setAttribute('role', 'status')
-  main.append(pathBar, toolbar, tableScroll, status)
-
-  const dialog = element('dialog', 'os-dialog')
-  const form = element('form', 'os-dialog-body')
-  const dialogTitle = element('h2')
-  dialogTitle.id = 'workspace-dialog-title'
-  dialog.setAttribute('aria-labelledby', dialogTitle.id)
-  const dialogMessage = element('p')
-  const nameLabel = element('label', 'os-label', 'Name')
-  const name = element('input', 'os-input')
-  name.required = true
-  name.autocomplete = 'off'
-  name.maxLength = 255
-  nameLabel.append(name)
-  const dialogError = element('p', 'os-error')
-  dialogError.setAttribute('role', 'alert')
-  const dialogActions = element('div', 'os-dialog-actions')
-  const cancelDialog = button('Cancel', () => dialog.close())
-  const confirmDialog = element('button', 'os-action os-action-primary')
-  confirmDialog.type = 'submit'
-  dialogActions.append(cancelDialog, confirmDialog)
-  form.append(dialogTitle, dialogMessage, nameLabel, dialogError, dialogActions)
-  dialog.append(form)
-  app.append(sidebar, main, dialog)
-  host.append(app)
-
-  let directory = '.'
-  let location = 'Workspace'
-  let entries: Entry[] = []
-  let selected: Entry | undefined
+  const directory = state('.')
+  const location = state('Workspace')
+  const locations = state(['Workspace'])
+  const entries = state<Entry[]>([])
+  const selectedPath = state<string | undefined>(undefined)
+  const busy = state(false)
+  const message = state<{ text: string; error: boolean } | undefined>(undefined)
+  const dialog = state<DialogMode | undefined>(undefined)
+  const name = state('')
+  const dialogError = state('')
+  const dragging = state(false)
   let listing: AbortController | undefined
   let loaded = false
-  let busy = false
-  let mode: 'file' | 'folder' | 'delete' | 'rename' = 'file'
   let disposed = false
-  let drag: { item: TransferItem; row: HTMLTableRowElement } | undefined
-  let dropTarget: HTMLElement | undefined
+  let drag: TransferItem | undefined
+  let nameField: HTMLInputElement | undefined
 
-  function selection() {
-    openButton.hidden = !selected || selected.kind === 'other'
-    download.hidden = selected?.kind !== 'file'
-    if (selected?.kind === 'file') download.href = withQuery('/api/download', { path: selected.path, location })
-    else download.removeAttribute('href')
-    remove.hidden = !selected
-    more.hidden = !selected
-    paste.hidden = !clipboard
-    for (const row of body.rows) {
-      const active = row.dataset.path === selected?.path
-      row.classList.toggle('os-selected', active)
-      row.querySelector('button')?.setAttribute('aria-pressed', String(active))
-    }
-    const count = `${entries.length} ${entries.length === 1 ? 'item' : 'items'}`
-    status.textContent = selected ? `${count} · ${selected.name} selected` : count
-    status.classList.remove('os-error')
+  const selected = () => entries.value.find(entry => entry.path === selectedPath.value)
+  const select = (entry: Entry | undefined) => { selectedPath.value = entry?.path; message.value = undefined }
+  const say = (text: string, error = false) => { message.value = { text, error } }
+  const showError = (error: unknown) => say(error instanceof Error ? error.message : 'The file operation failed.', true)
+  const statusText = () => {
+    if (message.value) return message.value.text
+    const count = `${entries.value.length} ${entries.value.length === 1 ? 'item' : 'items'}`
+    const entry = selected()
+    return entry ? `${count} · ${entry.name} selected` : count
   }
 
-  function render() {
-    heading.textContent = directory === '.' ? location : directory.split('/').at(-1) ?? location
-    pathLabel.textContent = directory === '.' ? '/' : `/${directory}`
-    table.setAttribute('aria-label', `${location} files`)
-    locationPicker.value = location
-    goUp.disabled = directory === '.'
-    for (const [label, shortcut] of locationButtons) shortcut.setAttribute('aria-current', label === location ? 'page' : 'false')
-    body.replaceChildren()
-    for (const entry of entries) {
-      const row = body.insertRow()
-      row.dataset.path = entry.path
-      const label = button(entry.name, () => { selected = entry; selection() }, 'os-file-name')
-      const symbol = element('span', `os-file-glyph os-glyph-${entry.kind}`)
-      symbol.setAttribute('aria-hidden', 'true')
-      label.prepend(symbol)
-      label.addEventListener('keydown', event => {
-        if (event.key !== 'Enter') return
-        event.preventDefault()
-        open(entry)
-      })
-      row.addEventListener('click', () => { selected = entry; selection() })
-      row.addEventListener('dblclick', () => open(entry))
-      row.insertCell().append(label)
-      row.insertCell().textContent = modifiedDate.format(new Date(entry.modified))
-      row.insertCell().textContent = entry.kind === 'file' ? fileSize(entry.size) : '—'
-      if (entry.kind !== 'other') makeDraggable(row, entry)
-      if (entry.kind === 'folder') acceptDrop(row, () => ({ folder: entry.path, location }))
-    }
-    if (!entries.length) {
-      const empty = body.insertRow().insertCell()
-      empty.colSpan = 3
-      empty.className = 'os-file-empty'
-      empty.textContent = 'This folder is empty.'
-    }
-    selection()
-  }
-
-  async function navigate(target: string, quiet = false, targetLocation = location) {
+  async function navigate(target: string, quiet = false, targetLocation = location.value) {
     if (quiet && listing) return
     listing?.abort()
     const controller = new AbortController()
     listing = controller
-    if (!quiet) {
-      status.textContent = 'Loading files…'
-      status.classList.remove('os-error')
-    }
+    if (!quiet) say('Loading files…')
     try {
       const next = await request<Entry[]>(withQuery('/api/files', { path: target, location: targetLocation }), { signal: controller.signal })
       if (controller.signal.aborted || disposed) return
-      if (quiet && loaded && targetLocation === location && next.length === entries.length && next.every((entry, index) => {
-        const old = entries[index]!
-        return entry.path === old.path && entry.kind === old.kind && entry.modified === old.modified && entry.size === old.size
+      const old = entries.value
+      if (quiet && loaded && targetLocation === location.value && next.length === old.length && next.every((entry, index) => {
+        const before = old[index]!
+        return entry.path === before.path && entry.kind === before.kind && entry.modified === before.modified && entry.size === before.size
       })) return
-      const previous = target === directory && targetLocation === location ? selected?.path : undefined
-      location = targetLocation
-      directory = target
-      entries = next
+      const previous = target === directory.value && targetLocation === location.value ? selectedPath.value : undefined
+      location.value = targetLocation
+      directory.value = target
+      entries.value = next
       loaded = true
-      selected = entries.find(entry => entry.path === previous)
-      render()
+      selectedPath.value = next.some(entry => entry.path === previous) ? previous : undefined
+      if (!quiet) message.value = undefined
     } catch (error) {
-      if (!controller.signal.aborted && !quiet) showStatus(error)
+      if (!controller.signal.aborted && !quiet) showError(error)
     } finally {
       if (listing === controller) listing = undefined
     }
@@ -219,59 +76,42 @@ export function mount(host: HTMLElement, context: AppContext): AppInstance {
 
   function open(entry: Entry) {
     if (entry.kind === 'folder') void navigate(entry.path)
-    if (entry.kind === 'file') context.openFile(entry.path, location)
+    if (entry.kind === 'file') context.openFile(entry.path, location.value)
   }
 
-  function showStatus(error: unknown) {
-    status.textContent = error instanceof Error ? error.message : 'The file operation failed.'
-    status.classList.add('os-error')
+  function showDialog(mode: DialogMode) {
+    const entry = selected()
+    if (busy.value || dialog.value || ((mode === 'delete' || mode === 'rename') && !entry)) return
+    name.value = mode === 'rename' ? entry!.name : ''
+    dialogError.value = ''
+    dialog.value = mode
+    if (mode === 'rename') requestAnimationFrame(() => nameField?.select())
   }
 
-  function showDialog(action: typeof mode) {
-    if (busy || dialog.open || ((action === 'delete' || action === 'rename') && !selected)) return
-    mode = action
-    const deleting = mode === 'delete'
-    dialogTitle.textContent = deleting ? 'Delete item?' : mode === 'rename' ? 'Rename item' : mode === 'file' ? 'New file' : 'New folder'
-    dialogMessage.textContent = deleting ? `${selected!.name} will be removed from ${location === 'Workspace' ? 'the workspace' : location}.` : ''
-    dialogMessage.hidden = !deleting
-    nameLabel.hidden = deleting
-    name.disabled = deleting
-    name.value = mode === 'rename' ? selected!.name : ''
-    dialogError.textContent = ''
-    confirmDialog.textContent = deleting ? 'Delete' : mode === 'rename' ? 'Rename' : 'Create'
-    confirmDialog.classList.toggle('os-action-danger', deleting)
-    dialog.showModal()
-    if (deleting) cancelDialog.focus()
-    else {
-      name.focus()
-      if (mode === 'rename') name.select()
-    }
-  }
-
-  dialog.addEventListener('cancel', event => { if (busy) event.preventDefault() })
-  form.addEventListener('submit', async event => {
-    event.preventDefault()
+  async function submitDialog() {
+    const mode = dialog.value
+    const entry = selected()
     const value = name.value.trim()
-    if (busy) return
+    if (!mode || busy.value) return
     if (mode !== 'delete' && !validName(value)) {
-      dialogError.textContent = 'Enter a name without slashes.'
+      dialogError.value = 'Enter a name without slashes.'
       return
     }
-    busy = true
-    cancelDialog.disabled = confirmDialog.disabled = true
-    const current = directory
-    const currentLocation = location
-    const target = mode === 'delete' ? selected!.path : join(current, value)
+    busy.value = true
+    const current = directory.value
+    const currentLocation = location.value
+    const target = mode === 'delete' ? entry!.path : join(current, value)
     try {
       switch (mode) {
         case 'rename': {
-          const original = selected!.path
+          const original = entry!.path
           if (original !== target) {
             await transfer('move', original, currentLocation, target, currentLocation)
-            if (clipboard?.location === currentLocation && clipboard.entry.path === original) {
-              clipboard = { ...clipboard, entry: { ...clipboard.entry, name: value, path: target } }
+            const held = clipboard.value
+            if (held?.location === currentLocation && held.entry.path === original) {
+              clipboard.value = { ...held, entry: { ...held.entry, name: value, path: target } }
             }
-            selected = { ...selected!, name: value, path: target }
+            selectedPath.value = target
           }
           break
         }
@@ -280,227 +120,298 @@ export function mount(host: HTMLElement, context: AppContext): AppInstance {
         case 'delete': await request(fileURL(target, currentLocation), { method: 'DELETE' }); break
       }
       if (disposed) return
-      dialog.close()
-      if (location === currentLocation && directory === current) await navigate(current)
-      if (mode === 'file' && !disposed && location === currentLocation) context.openFile(target, currentLocation)
+      busy.value = false
+      dialog.value = undefined
+      if (location.value === currentLocation && directory.value === current) await navigate(current)
+      if (mode === 'file' && !disposed && location.value === currentLocation) context.openFile(target, currentLocation)
     } catch (error) {
-      dialogError.textContent = error instanceof Error ? error.message : 'The file operation failed.'
+      dialogError.value = error instanceof Error ? error.message : 'The file operation failed.'
     } finally {
-      busy = false
-      cancelDialog.disabled = confirmDialog.disabled = false
+      busy.value = false
     }
-  })
+  }
 
   function transfer(operation: Operation, from: string, source: string, to: string, destination: string) {
     return request<void>(withQuery('/api/transfer', { location: source }), json('POST', { operation, from, to, destination }))
   }
 
   function remember(entry: Entry, operation: Operation) {
-    clipboard = { entry, operation, location }
-    selection()
-    status.textContent = `Ready to ${operation} ${entry.name}. Choose Paste in the destination folder.`
+    clipboard.value = { entry, operation, location: location.value }
+    say(`Ready to ${operation} ${entry.name}. Choose Paste in the destination folder.`)
   }
 
   async function pasteInto(folder: string) {
-    if (clipboard) await place(clipboard, { folder, location })
+    if (clipboard.value) await place(clipboard.value, { folder, location: location.value })
   }
 
   async function place(item: TransferItem, { folder, location: destination }: Destination) {
-    if (busy || dialog.open || disposed) return
-    const ordinaryName = item.entry.name
+    if (busy.value || dialog.value || disposed) return
     const sameFolder = item.location === destination && parent(item.entry.path) === folder
     if (sameFolder && item.operation === 'move') {
-      showStatus(new Error('This item is already in that folder.'))
+      showError(new Error('This item is already in that folder.'))
       return
     }
-    const label = sameFolder ? duplicateName(item.entry, entries) : ordinaryName
+    const label = sameFolder ? duplicateName(item.entry, entries.value) : item.entry.name
     const target = join(folder, label)
-    busy = true
-    status.textContent = item.operation === 'copy' ? 'Copying…' : 'Moving…'
-    status.classList.remove('os-error')
+    busy.value = true
+    say(item.operation === 'copy' ? 'Copying…' : 'Moving…')
     try {
       await transfer(item.operation, item.entry.path, item.location, target, destination)
-      if (item.operation === 'move' && clipboard?.location === item.location && clipboard.entry.path === item.entry.path) {
-        clipboard = clipboard.operation === 'move' ? undefined : {
-          ...clipboard, location: destination, entry: { ...clipboard.entry, path: target, name: label },
-        }
+      const held = clipboard.value
+      if (item.operation === 'move' && held?.location === item.location && held.entry.path === item.entry.path) {
+        clipboard.value = held.operation === 'move' ? undefined : { ...held, location: destination, entry: { ...held.entry, path: target, name: label } }
       }
-      if (!disposed && (location === destination || location === item.location)) {
-        await navigate(directory)
-        status.textContent = location === destination ? `${label} ${item.operation === 'copy' ? 'copied' : 'moved'}.` :
-          `Moved ${label} to ${destination}.`
+      if (!disposed && (location.value === destination || location.value === item.location)) {
+        await navigate(directory.value)
+        say(location.value === destination ? `${label} ${item.operation === 'copy' ? 'copied' : 'moved'}.` : `Moved ${label} to ${destination}.`)
       }
     } catch (error) {
-      if (!disposed) showStatus(error)
+      if (!disposed) showError(error)
     } finally {
-      busy = false
-      if (!disposed) paste.hidden = !clipboard
+      busy.value = false
     }
   }
 
-  function highlightDrop(target?: HTMLElement) {
-    if (dropTarget === target) return
-    dropTarget?.classList.remove('os-drop-target')
-    dropTarget = target
-    dropTarget?.classList.add('os-drop-target')
+  // Drag and drop moves.
+  function draggedTo(to: Destination) {
+    const item = drag
+    if (!item || busy.value || dialog.value) return
+    if (item.location === to.location && (parent(item.entry.path) === to.folder ||
+      (item.entry.kind === 'folder' && (to.folder === item.entry.path || to.folder.startsWith(item.entry.path + '/'))))) return
+    return item
   }
-
-  function finishDrag() {
-    drag?.row.classList.remove('os-file-dragging')
-    drag = undefined
-    sidebar.removeAttribute('data-file-drag')
-    highlightDrop()
-  }
-
-  function makeDraggable(row: HTMLTableRowElement, entry: Entry) {
-    row.draggable = true
-    row.addEventListener('dragstart', (event) => {
-      if (busy || dialog.open || !event.dataTransfer) {
-        event.preventDefault()
-        return
-      }
-      listing?.abort()
-      drag = { row, item: { entry, location, operation: 'move' } }
-      event.dataTransfer.effectAllowed = 'move'
-      event.dataTransfer.setData(dragType, 'move')
-      row.classList.add('os-file-dragging')
-      sidebar.setAttribute('data-file-drag', '')
-    })
-    row.addEventListener('dragend', finishDrag)
-  }
-
-  function acceptDrop(target: HTMLElement, destination: () => Destination) {
-    function draggedItem(event: DragEvent, to: Destination) {
-      const item = drag?.item
-      if (!item || busy || dialog.open || !event.dataTransfer?.types.includes(dragType)) return
-      if (item.location === to.location && (parent(item.entry.path) === to.folder ||
-        (item.entry.kind === 'folder' && (to.folder === item.entry.path || to.folder.startsWith(item.entry.path + '/'))))) return
-      return item
-    }
-    target.addEventListener('dragover', (event) => {
-      if (!draggedItem(event, destination())) return
-      event.preventDefault()
-      event.dataTransfer!.dropEffect = 'move'
-      highlightDrop(target)
-    })
-    target.addEventListener('dragleave', (event) => {
-      if (dropTarget === target && !(event.relatedTarget instanceof Node && target.contains(event.relatedTarget))) highlightDrop()
-    })
-    target.addEventListener('drop', (event) => {
+  const dropOn = (view: View, destination: () => Destination) => view.dropDestination(
+    dragType,
+    () => !!draggedTo(destination()),
+    () => {
       const to = destination()
-      const item = draggedItem(event, to)
-      if (!item) return
-      event.preventDefault()
+      const item = draggedTo(to)
       finishDrag()
-      void place(item, to)
-    })
+      if (item) void place(item, to)
+    },
+  )
+  function finishDrag() {
+    drag = undefined
+    dragging.value = false
   }
 
-  function edit(entry: Entry, action: 'rename' | 'delete') {
-    selected = entry
-    selection()
-    showDialog(action)
+  const upload = document.createElement('input')
+  upload.type = 'file'
+  upload.hidden = true
+  upload.addEventListener('change', async () => {
+    const file = upload.files?.[0]
+    const current = directory.value
+    const currentLocation = location.value
+    upload.value = ''
+    if (!file || busy.value) return
+    busy.value = true
+    say(`Uploading ${file.name}…`)
+    try {
+      await request(withQuery('/api/upload', { path: join(current, file.name), location: currentLocation }), { method: 'PUT', body: file })
+      if (!disposed && location.value === currentLocation && directory.value === current) await navigate(current)
+    } catch (error) {
+      if (!disposed) showError(error)
+    } finally {
+      busy.value = false
+    }
+  })
+
+  const downloadURL = () => {
+    const entry = selected()
+    return entry?.kind === 'file' ? withQuery('/api/download', { path: entry.path, location: location.value }) : undefined
+  }
+  function download(entry: Entry) {
+    if (entry.kind !== 'file') return
+    const link = document.createElement('a')
+    link.href = withQuery('/api/download', { path: entry.path, location: location.value })
+    link.download = ''
+    link.click()
+  }
+  function editEntry(entry: Entry, mode: 'rename' | 'delete') {
+    select(entry)
+    showDialog(mode)
   }
 
   function itemActions(entry: Entry): MenuItem[] {
     return [
       { label: 'Open', disabled: entry.kind === 'other', action: () => open(entry) },
-      { label: 'Download', disabled: entry.kind !== 'file', action: () => {
-        selected = entry
-        selection()
-        download.click()
-      } },
+      { label: 'Download', disabled: entry.kind !== 'file', action: () => download(entry) },
       null,
-      { label: 'Rename…', disabled: busy, action: () => edit(entry, 'rename') },
-      { label: 'Copy', disabled: busy, action: () => remember(entry, 'copy') },
-      { label: 'Cut', disabled: busy, action: () => remember(entry, 'move') },
-      ...(entry.kind === 'folder' && clipboard ? [
-        { label: 'Paste Into', disabled: busy, action: () => void pasteInto(entry.path) },
+      { label: 'Rename…', disabled: busy.value, action: () => editEntry(entry, 'rename') },
+      { label: 'Copy', disabled: busy.value, action: () => remember(entry, 'copy') },
+      { label: 'Cut', disabled: busy.value, action: () => remember(entry, 'move') },
+      ...(entry.kind === 'folder' && clipboard.value ? [
+        { label: 'Paste Into', disabled: busy.value, action: () => void pasteInto(entry.path) },
       ] : []),
       null,
-      { label: 'Delete…', disabled: busy, danger: true, action: () => edit(entry, 'delete') },
+      { label: 'Delete…', disabled: busy.value, danger: true, action: () => editEntry(entry, 'delete') },
+    ]
+  }
+  function folderActions(): MenuItem[] {
+    return [
+      { label: 'New File…', disabled: busy.value, action: () => showDialog('file') },
+      { label: 'New Folder…', disabled: busy.value, action: () => showDialog('folder') },
+      { label: 'Upload…', disabled: busy.value, action: () => upload.click() },
+      null,
+      { label: 'Paste', disabled: busy.value || !clipboard.value, action: () => void pasteInto(directory.value) },
+      { label: 'Refresh', action: () => void navigate(directory.value) },
     ]
   }
 
-  bindContextMenu(main, 'Files', (clicked) => {
-    if (clicked.closest('input, select, textarea, [contenteditable=true]')) return []
-    const row = clicked.closest<HTMLTableRowElement>('tr[data-path]')
-    const entry = entries.find((item) => item.path === row?.dataset.path)
-    if (entry) {
-      selected = entry
-      selection()
-      return itemActions(entry)
-    }
-    return [
-      { label: 'New File…', disabled: busy, action: () => showDialog('file') },
-      { label: 'New Folder…', disabled: busy, action: () => showDialog('folder') },
-      { label: 'Upload…', disabled: busy, action: () => upload.click() },
-      null,
-      { label: 'Paste', disabled: busy || !clipboard, action: () => void pasteInto(directory) },
-      { label: 'Refresh', action: () => void navigate(directory) },
-    ]
-  })
-  main.addEventListener('keydown', (event) => {
-    if (busy || dialog.open || event.defaultPrevented || !(event.target instanceof Element) ||
-      event.target.closest('input, select, textarea, [contenteditable=true]')) return
-    if (event.key === 'F2' && selected) {
-      event.preventDefault()
-      showDialog('rename')
-      return
-    }
-    if ((!event.metaKey && !event.ctrlKey) || event.altKey || event.shiftKey) return
-    const key = event.key.toLowerCase()
-    if (key === 'v' && clipboard) {
-      event.preventDefault()
-      void pasteInto(directory)
-    } else if ((key === 'c' || key === 'x') && selected && !window.getSelection()?.toString()) {
-      event.preventDefault()
-      remember(selected, key === 'c' ? 'copy' : 'move')
-    }
-  })
+  // File commands step aside while the user works with text, so the browser handles the keys.
+  const editingText = () => !!document.activeElement?.matches('input, textarea, select') || !!window.getSelection()?.toString()
 
-  upload.addEventListener('change', async () => {
-    const file = upload.files?.[0]
-    const current = directory
-    const currentLocation = location
-    upload.value = ''
-    if (!file || busy) return
-    busy = true
-    uploadButton.disabled = true
-    status.textContent = `Uploading ${file.name}…`
-    try {
-      await request(withQuery('/api/upload', { path: join(current, file.name), location: currentLocation }), { method: 'PUT', body: file })
-      if (!disposed && location === currentLocation && directory === current) await navigate(current)
-    } catch (error) {
-      if (!disposed) showStatus(error)
-    } finally {
-      busy = false
-      uploadButton.disabled = false
-    }
-  })
+  const sidebar = VStack({ alignment: 'leading', spacing: 4 },
+    List(() => locations.value, label => dropOn(
+      Button(Label(label, { systemImage: 'folder' }), () => void navigate('.', false, label))
+        .buttonStyle('plain')
+        .accessibilityAddTraits('isSelected', () => label === location.value)
+        .className('os-location'),
+      () => ({ folder: '.', location: label }),
+    )).accessibilityLabel('File locations').frame({ maxWidth: Infinity }),
+    Button(Label('Open Terminal', { systemImage: 'terminal' }), () => context.openApp('terminal'))
+      .buttonStyle('plain').className('os-location'),
+  ).padding(8).attribute('data-file-drag', () => dragging.value ? '' : null)
 
-  selection()
+  const nameSheet = () => VStack({ alignment: 'leading', spacing: 12 },
+    Text(() => ({ delete: 'Delete item?', rename: 'Rename item', file: 'New file', folder: 'New folder' })[dialog.value ?? 'file'])
+      .font('title2').accessibilityAddTraits('isHeader'),
+    Text(() => `${selected()?.name ?? ''} will be removed from ${location.value === 'Workspace' ? 'the workspace' : location.value}.`)
+      .hidden(() => dialog.value !== 'delete'),
+    VStack({ alignment: 'leading', spacing: 4 },
+      Text('Name').fontWeight(600),
+      TextField('Name', name.binding)
+        .onSubmit(() => void submitDialog())
+        .modifier(e => { nameField = e as HTMLInputElement; nameField.maxLength = 255; return e })
+        .frame({ maxWidth: Infinity }),
+    ).frame({ maxWidth: Infinity }).hidden(() => dialog.value === 'delete'),
+    Text(() => dialogError.value).foregroundStyle(errorColor).hidden(() => !dialogError.value),
+    HStack({ spacing: 8 },
+      Spacer(),
+      Button('Cancel', () => { dialog.value = undefined }, { role: 'cancel' }).disabled(() => busy.value),
+      Button(() => ({ delete: 'Delete', rename: 'Rename', file: 'Create', folder: 'Create' })[dialog.value ?? 'file'], () => void submitDialog())
+        .buttonStyle('borderedProminent')
+        .attribute('data-role', () => dialog.value === 'delete' ? 'destructive' : null)
+        .disabled(() => busy.value),
+    ).frame({ maxWidth: Infinity }),
+  ).padding(16)
+
+  const detail = VStack({ spacing: 0 },
+    HStack({ spacing: 4 },
+      dropOn(
+        Button(Image({ systemName: 'arrow.up' }), () => void navigate(parent(directory.value)))
+          .accessibilityLabel('Parent folder').help('Parent folder').disabled(() => directory.value === '.'),
+        () => ({ folder: parent(directory.value), location: location.value }),
+      ),
+      VStack({ alignment: 'leading', spacing: 0 },
+        Text(() => directory.value === '.' ? location.value : directory.value.split('/').at(-1) ?? location.value).font('title2').lineLimit(1),
+        Text(() => directory.value === '.' ? '/' : `/${directory.value}`).font('caption').foregroundStyle(Color.secondary).lineLimit(1),
+      ).frame({ maxWidth: Infinity, alignment: 'leading' }),
+      Picker('File location', { get: () => location.value, set: next => void navigate('.', false, next) }, () => locations.value)
+        .className('os-location-picker').hidden(() => locations.value.length < 2),
+      Button(Image({ systemName: 'arrow.clockwise' }), () => void navigate(directory.value)).accessibilityLabel('Refresh files').help('Refresh files'),
+    ).frame({ maxWidth: Infinity, minHeight: 40 }).padding(12, 'horizontal'),
+    HStack({ spacing: 4 },
+      Button('New file', () => showDialog('file')).buttonStyle('borderedProminent').disabled(() => busy.value),
+      Button('New folder', () => showDialog('folder')).disabled(() => busy.value),
+      Button('Upload', () => upload.click()).disabled(() => busy.value),
+      Button('Open', () => { const entry = selected(); if (entry) open(entry) }).hidden(() => !selected() || selected()!.kind === 'other'),
+      Link('Download', downloadURL, { download: true }),
+      Button('Delete', () => showDialog('delete'), { role: 'destructive' }).hidden(() => !selected()),
+      Button('Paste', () => void pasteInto(directory.value)).hidden(() => !clipboard.value),
+      Menu('Actions', () => { const entry = selected(); return entry ? itemActions(entry) : [] }).hidden(() => !selected()),
+      new View(() => upload),
+    ).accessibilityLabel('File actions').attribute('role', 'toolbar')
+      .frame({ maxWidth: Infinity, alignment: 'leading' }).padding(12, 'horizontal').padding(8, 'bottom'),
+    Table(() => entries.value, {
+      id: entry => entry.path,
+      // Selecting a row replaces any earlier status message, as select() does.
+      selection: { get: () => selectedPath.value, set: path => { selectedPath.value = path; message.value = undefined } },
+      onOpen: open,
+      label: () => `${location.value} files`,
+      empty: 'This folder is empty.',
+      columns: [
+        TableColumn<Entry>('Name', entry => Label(entry.name, { systemImage: entry.kind === 'folder' ? 'folder' : 'doc' }).className(`os-entry-${entry.kind}`), { width: '58%' }),
+        TableColumn<Entry>('Modified', entry => modifiedDate.format(new Date(entry.modified)), { width: '27%' }),
+        TableColumn<Entry>('Size', entry => entry.kind === 'file' ? fileSize(entry.size) : '—', { alignment: 'trailing' }),
+      ],
+      row: (view, entry) => {
+        let row = entry.kind === 'other' ? view : view.onDrag(dragType, () => {
+          if (busy.value || dialog.value) return undefined
+          listing?.abort()
+          drag = { entry, location: location.value, operation: 'move' }
+          dragging.value = true
+          return 'move'
+        }, finishDrag)
+        if (entry.kind === 'folder') row = dropOn(row, () => ({ folder: entry.path, location: location.value }))
+        return row
+      },
+    }).frame({ maxWidth: Infinity, maxHeight: Infinity }),
+    Text(statusText)
+      .foregroundStyle(() => message.value?.error ? errorColor : Color.secondary)
+      .accessibilityAddTraits('updatesFrequently')
+      .className('os-status')
+      .frame({ maxWidth: Infinity, alignment: 'leading' }),
+  )
+    .contextMenu(clicked => {
+      if (clicked.closest('input, select, textarea, [contenteditable=true]')) return []
+      const row = clicked.closest<HTMLElement>('tr[data-id]')
+      const entry = entries.value.find(item => item.path === row?.dataset.id)
+      if (entry) {
+        select(entry)
+        return itemActions(entry)
+      }
+      return folderActions()
+    }, 'Files')
+    .sheet({ get: () => dialog.value !== undefined, set: open => { if (!open) dialog.value = undefined } }, nameSheet,
+      { interactiveDismissDisabled: () => busy.value })
+
+  const view = NavigationSplitView({ sidebar, detail }).className('os-surface os-files-split')
+  const { dispose } = mountView(host, view)
+
+  const noSelection = () => !selected() || busy.value || editingText()
+  const commands = [
+    CommandMenu('File',
+      Button('New File…', () => showDialog('file')).disabled(() => busy.value),
+      Button('New Folder…', () => showDialog('folder')).keyboardShortcut('n', ['shift', 'command']).disabled(() => busy.value),
+      Button('Upload…', () => upload.click()).disabled(() => busy.value),
+      Divider(),
+      Button('Open', () => { const entry = selected(); if (entry) open(entry) }).keyboardShortcut('o').disabled(() => !selected() || selected()!.kind === 'other'),
+      Button('Download', () => { const entry = selected(); if (entry) download(entry) }).disabled(() => selected()?.kind !== 'file'),
+      Divider(),
+      Button('Rename…', () => showDialog('rename')).keyboardShortcut('F2', []).disabled(noSelection),
+      Button('Delete…', () => showDialog('delete'), { role: 'destructive' }).keyboardShortcut('Backspace').disabled(noSelection),
+      Divider(),
+      Button('Refresh', () => void navigate(directory.value)),
+      Button('Open Terminal', () => context.openApp('terminal')),
+    ),
+    CommandMenu('Edit',
+      Button('Cut', () => { const entry = selected(); if (entry) remember(entry, 'move') }).keyboardShortcut('x').disabled(noSelection),
+      Button('Copy', () => { const entry = selected(); if (entry) remember(entry, 'copy') }).keyboardShortcut('c').disabled(noSelection),
+      Button('Paste', () => void pasteInto(directory.value)).keyboardShortcut('v').disabled(() => !clipboard.value || busy.value || editingText()),
+      Divider(),
+      Button('Select All', () => document.execCommand('selectAll')),
+    ),
+  ]
+
   void navigate('.')
-  void request<string[]>('/api/locations').then((locations) => {
-    if (disposed) return
-    for (const label of locations) {
-      if (!locationButtons.has(label)) addLocation(label)
-    }
-  }).catch((error) => {
-    if (!disposed) showStatus(error)
-  })
+  void request<string[]>('/api/locations').then(next => {
+    if (!disposed) locations.value = [...new Set(['Workspace', ...next])]
+  }).catch(error => { if (!disposed) showError(error) })
   function refreshVisible() {
-    if (!disposed && !busy && !drag && !dialog.open && !document.hidden && host.getClientRects().length) void navigate(directory, true)
+    if (!disposed && !busy.value && !drag && !dialog.value && !document.hidden && host.getClientRects().length) void navigate(directory.value, true)
   }
   const refreshTimer = window.setInterval(refreshVisible, 4_000)
+
   return {
+    commands,
     activate: refreshVisible,
     dispose() {
       disposed = true
       finishDrag()
       listing?.abort()
       window.clearInterval(refreshTimer)
-      if (dialog.open) dialog.close()
+      dispose()
     },
   }
 }

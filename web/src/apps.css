@@ -60,7 +60,7 @@
   background: #eeede3;
 }
 
-.os-location {
+.os-surface .ui-button.os-location {
   width: 100%;
   min-height: var(--row-height);
   justify-content: flex-start;
@@ -69,7 +69,7 @@
   background: transparent;
 }
 
-.os-location[aria-current='page'] { color: #2c503b; background: #dce7d8; }
+.os-surface .ui-button.os-location[aria-pressed='true'] { color: #2c503b; background: #dce7d8; }
 .os-location-picker { display: none; }
 .os-location-terminal::before {
   width: 15px;
@@ -343,7 +343,7 @@
   list-style: none;
 }
 
-.os-note-select {
+.os-surface .ui-button.os-note-select {
   display: grid;
   gap: 4px;
   width: 100%;
@@ -357,10 +357,10 @@
   cursor: pointer;
 }
 
-.os-note-select:hover { background: #e5eade; }
-.os-note-select[aria-pressed='true'] { background: #dce7d8; }
+.os-surface .ui-button.os-note-select:hover { background: #e5eade; }
+.os-surface .ui-button.os-note-select[aria-pressed='true'] { background: #dce7d8; }
 .os-note-select :where(strong, span) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.os-note-select span, .os-note-date { color: var(--muted, #657062); font-size: 11px; }
+.os-note-date { color: var(--muted, #657062); font-size: 11px; }
 .os-notes-toolbar { min-height: 40px; }
 .os-note-date { flex: 1; }
 .os-note-fields { flex: 1; display: flex; flex-direction: column; min-height: 0; padding: 8px; }
@@ -479,3 +479,21 @@
   .os-notes-toolbar { padding-inline: 8px; }
   .os-note-fields { padding-inline: 4px; }
 }
+
+/* Files on Osota UI: narrow windows swap the sidebar for a location picker, and show the
+   sidebar as a drop strip while dragging. */
+.ui-split { position: relative; }
+.os-surface .ui-button.os-location { gap: 6px; }
+@container ui-split (max-width: 420px) {
+  .os-location-picker:not([hidden]) { display: block; max-width: 105px; }
+  .ui-split > .ui-sidebar[data-file-drag] {
+    display: flex; position: absolute; z-index: 2; inset: 0 0 auto;
+    flex-direction: row; overflow: auto; padding: 4px 8px; border-bottom: 1px solid var(--line);
+  }
+  .ui-split > .ui-sidebar[data-file-drag] .ui-list { flex-direction: row; }
+}
+.os-entry-folder .ui-image { color: #5f8a6c; }
+.os-entry-file .ui-image { color: #7c8a96; }
+/* Notes keeps its document look on Osota UI controls. */
+.os-surface .ui-text-field.os-note-title { border-color: transparent; background: transparent; }
+.os-surface .ui-text-editor.os-note-body { padding: 8px; font: inherit; line-height: 1.6; }
