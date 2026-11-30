@@ -21,6 +21,8 @@ var htmlViewScript string
 type htmlView struct {
 	world  string
 	loader cdp.LoaderID
+	frame  cdp.FrameID
+	origin *url.URL
 	serial uint32
 	last   json.RawMessage
 }
@@ -34,6 +36,8 @@ type htmlAction struct {
 func (view *htmlView) reset() {
 	view.world = ""
 	view.loader = ""
+	view.frame = ""
+	view.origin = nil
 	view.last = nil
 }
 
@@ -75,6 +79,7 @@ func (view *htmlView) snapshot(ctx context.Context) (json.RawMessage, error) {
 			return nil, err
 		}
 		view.loader = frame.LoaderID
+		view.frame, view.origin = frame.ID, address
 		if _, err := view.evaluate(ctx, htmlViewScript); err != nil {
 			view.reset()
 			return nil, err
@@ -85,8 +90,8 @@ func (view *htmlView) snapshot(ctx context.Context) (json.RawMessage, error) {
 		view.reset()
 		return nil, err
 	}
-	if len(snapshot) > maxReaderBytes {
-		snapshot = json.RawMessage(`{"nodes":[],"partial":true,"fallback":"complexity"}`)
+	if len(snapshot) > 2*maxReaderBytes {
+		return nil, errors.New("this page is too large for HTML view")
 	}
 	if bytes.Equal(snapshot, []byte("null")) || bytes.Equal(snapshot, view.last) {
 		return nil, nil
@@ -95,6 +100,12 @@ func (view *htmlView) snapshot(ctx context.Context) (json.RawMessage, error) {
 	return snapshot, nil
 }
 
+func (view *htmlView) scroll(ctx context.Context, serial uint32, top float64) {
+	if view.world == "" || serial != view.serial || top < 0 || top > 10000000 {
+		return
+	}
+	_, _ = view.evaluate(ctx, "globalThis.osotaHTMLView.scroll("+strconv.FormatFloat(top, 'f', 0, 64)+")")
+}
 func (view *htmlView) createWorld(ctx context.Context, frame cdp.FrameID, name string) error {
 	target := chromedp.FromContext(ctx).Target
 	created, unsubscribe := target.Subscribe(runtime.ExecutionContextCreated.Method)

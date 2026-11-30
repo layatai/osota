@@ -22,6 +22,7 @@ import (
 type renderInput struct {
 	Type                            string
 	RequestID                       int
+	AssetID                         int
 	Version                         uint32
 	Action                          htmlAction
 	Address, Event, Key, Code, Text string
@@ -34,6 +35,8 @@ type renderInput struct {
 type renderOutput struct {
 	Type      string          `json:"type"`
 	RequestID int             `json:"requestID,omitempty"`
+	AssetID   int             `json:"assetID,omitempty"`
+	MIME      string          `json:"mime,omitempty"`
 	Version   uint32          `json:"version,omitempty"`
 	Text      string          `json:"text,omitempty"`
 	Data      []byte          `json:"data,omitempty"`
@@ -140,6 +143,11 @@ func Render(ctx context.Context, stream RenderStream, openVideo OpenVideoStream)
 	clickResults := make(chan clickCaptureResult, 1)
 	go captureClickFrames(chrome, clickRequests, clickResults)
 	mirror := htmlView{}
+	imageRequests := make(chan htmlImageRequest, 4)
+	imageResults := make(chan renderOutput, 2)
+	for range 2 {
+		go loadHTMLImages(chrome, imageRequests, imageResults)
+	}
 	var mirrorRequest int
 	mirrorFailed := false
 	ticker := time.NewTicker(220 * time.Millisecond)
@@ -184,6 +192,12 @@ func Render(ctx context.Context, stream RenderStream, openVideo OpenVideoStream)
 			return chrome.Err()
 		case err := <-writerDone:
 			return err
+		case image := <-imageResults:
+			if mirrorTicks != nil && image.RequestID == mirrorRequest && image.Version == mirror.serial {
+				if err := send(image); err != nil {
+					return err
+				}
+			}
 		case <-videoDone:
 			if err := useJPEG(); err != nil {
 				return err
@@ -204,6 +218,32 @@ func Render(ctx context.Context, stream RenderStream, openVideo OpenVideoStream)
 				return nil
 			}
 			commandCtx, cancel := context.WithTimeout(chrome, 10*time.Second)
+			if command.Type == "html-image" {
+				if mirrorTicks != nil && command.RequestID == mirrorRequest {
+					request := mirror.imageRequest(commandCtx, command.RequestID, command.Version, command.AssetID)
+					if request.url != "" {
+						select {
+						case imageRequests <- request:
+							cancel()
+							continue
+						default:
+						}
+					}
+					if err := send(request.message); err != nil {
+						cancel()
+						return err
+					}
+				}
+				cancel()
+				continue
+			}
+			if command.Type == "html-scroll" {
+				if mirrorTicks != nil && command.RequestID == mirrorRequest {
+					mirror.scroll(commandCtx, command.Version, command.Y)
+				}
+				cancel()
+				continue
+			}
 			if command.Type == "video-fallback" {
 				cancel()
 				if openVideo != nil && command.Version == streamVersion {

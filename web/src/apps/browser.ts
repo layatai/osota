@@ -1,6 +1,7 @@
 import { element, json, previewTransportOptions, request, type AppInstance } from "../shared";
 import { Button, HStack, Image, mount as mountView, state, Text, TextField, VStack } from "../ui";
-import { htmlFallbackMessage, renderBrowserHTML, type HTMLSnapshot } from "./browser-html";
+import { renderBrowserHTML, type HTMLSnapshot } from "./browser-html";
+import { browserHTMLImages } from "./browser-html-images";
 import { receiveBrowserVideo } from "./browser-video";
 
 type Route = { address: string; url: string };
@@ -10,6 +11,7 @@ type RenderMessage =
   | { type: "error" | "location"; text: string }
   | { type: "snapshot" | "snapshot-error"; text: string; requestID: number }
   | { type: "html"; html: HTMLSnapshot; requestID: number; version: number }
+  | { type: "html-image"; requestID: number; version: number; assetID: number; mime?: string; data?: string }
   | { type: "html-error"; text: string; requestID: number }
   | { type: "video-unavailable"; text: string; version: number }
   | { type: "frame"; data: string; width: number; height: number; version?: number };
@@ -73,6 +75,7 @@ export function mount(host: HTMLElement): AppInstance {
   let snapshotRequest = 0;
   let htmlRequest = 0;
   let htmlDocument = 0;
+  let htmlScrollTimer = 0;
   let streamVersion = 0;
   let videoEnabled = false;
   let writer: WritableStreamDefaultWriter<Uint8Array> | undefined;
@@ -89,6 +92,19 @@ export function mount(host: HTMLElement): AppInstance {
     const connection = renderConnection;
     void writer.write(encoder.encode(JSON.stringify(command) + "\n")).catch(() => connection?.close());
   }
+  const htmlImages = browserHTMLImages(htmlPage, (assetID) => {
+    if (rendering.value === "html" && htmlDocument) send({ type: "html-image", requestID: htmlRequest, version: htmlDocument, assetID });
+  });
+  htmlPage.addEventListener("scroll", () => {
+    window.clearTimeout(htmlScrollTimer);
+    const requestID = htmlRequest;
+    const version = htmlDocument;
+    htmlScrollTimer = window.setTimeout(() => {
+      if (rendering.value === "html" && requestID === htmlRequest && version === htmlDocument) {
+        send({ type: "html-scroll", requestID, version, y: htmlPage.scrollTop });
+      }
+    }, 130);
+  });
 
   function resize() {
     const { clientWidth: width, clientHeight: height } = viewport;
@@ -167,7 +183,9 @@ export function mount(host: HTMLElement): AppInstance {
 
   function clearHTML() {
     htmlPage.hidden = true;
-    htmlPage.replaceChildren();
+    htmlPage.shadowRoot?.replaceChildren();
+    window.clearTimeout(htmlScrollTimer);
+    htmlImages.reset();
     htmlDocument = 0;
   }
 
@@ -319,24 +337,26 @@ export function mount(host: HTMLElement): AppInstance {
                 break;
               case "html": {
                 if (rendering.value !== "html" || message.requestID !== htmlRequest) break;
-                const fallback = htmlFallbackMessage(message.html);
-                if (fallback) {
-                  rendering.value = "stream";
-                  displayRenderMode("stream");
-                  status.value = fallback;
-                  break;
-                }
                 htmlPage.hidden = false;
                 const { requestID, version } = message;
+                const sameDocument = htmlDocument === version;
+                if (sameDocument) htmlImages.begin();
+                else htmlImages.reset();
+                htmlDocument = version;
                 renderBrowserHTML(htmlPage, message.html, (action) => {
                   if (rendering.value === "html" && requestID === htmlRequest && version === htmlDocument) {
                     send({ type: "html-action", requestID, version, action });
                   }
-                }, htmlDocument === version);
-                htmlDocument = version;
-                status.value = message.html.partial ? "Some content needs Interactive mode." : "";
+                }, sameDocument, htmlImages.observe);
+                status.value = message.html.truncated ? "This page reached the HTML rendering limit." :
+                  message.html.partial ? "Some embedded content is unavailable in HTML mode." : "";
                 break;
               }
+              case "html-image":
+                if (rendering.value === "html" && message.requestID === htmlRequest && message.version === htmlDocument) {
+                  htmlImages.receive(message.assetID, message.mime, message.data);
+                }
+                break;
               case "html-error":
                 if (rendering.value === "html" && message.requestID === htmlRequest) {
                   clearHTML();

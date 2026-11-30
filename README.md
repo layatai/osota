@@ -46,7 +46,7 @@ The relay stores HTTP cookies on the server, keeps them separate by upstream sit
 
 Interactive uses VP8 video on a separate QUIC stream from keyboard and pointer input. Install FFmpeg with the `libvpx` encoder on the Linux server for video. Chrome decodes VP8 with WebCodecs. Osota uses image streaming when either side lacks video support.
 
-Choose **HTML** for an app that works with basic links, buttons, and forms. Osota renders those controls directly in its Browser window. Chromium keeps the site's scripts, cookies, and network requests on the Linux server, and Osota forwards your actions to that tab. Osota switches to **Interactive** in the same tab when HTML would omit large media or truncate a complex page. You can also select **Interactive** to see the site's full layout.
+Choose **HTML** for links, buttons, forms, styled content, and raster images rendered directly in Osota. Osota copies a limited set of computed layout and typography properties and loads visible images through the server's Chromium session. Scripts, cookies, and network requests stay on the Linux server. Select **Interactive** in the same tab for content such as video, canvas, or nested frames.
 
 **Settings → Network** shows the server's hostname, addresses, nameservers, and DNS search domains. It also shows per-interface DNS where systemd-resolved reports it.
 
