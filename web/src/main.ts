@@ -6,14 +6,14 @@ import { terminalFont, type AppContext, type AppInstance, type AppName } from ".
 
 // Sizes from docs/ui-sizing-spacing.md. Terminal's default is replaced by terminalSize().
 const apps = {
-  files: { label: "Files", width: 720, height: 480, minWidth: 420, minHeight: 300, load: () => import("./apps/files") },
-  terminal: { label: "Terminal", width: 680, height: 460, minWidth: 360, minHeight: 220, load: () => import("./apps/terminal") },
-  editor: { label: "Text Editor", width: 760, height: 540, minWidth: 420, minHeight: 300, load: () => import("./apps/editor") },
-  notes: { label: "Notes", width: 720, height: 480, minWidth: 420, minHeight: 300, load: () => import("./apps/notes") },
-  calculator: { label: "Calculator", width: 300, height: 480, minWidth: 280, minHeight: 460, load: () => import("./apps/calculator") },
+  files: { label: "Files", width: 680, height: 440, minWidth: 360, minHeight: 240, load: () => import("./apps/files") },
+  terminal: { label: "Terminal", width: 640, height: 420, minWidth: 320, minHeight: 180, load: () => import("./apps/terminal") },
+  editor: { label: "Text Editor", width: 720, height: 500, minWidth: 360, minHeight: 240, load: () => import("./apps/editor") },
+  notes: { label: "Notes", width: 680, height: 440, minWidth: 360, minHeight: 240, load: () => import("./apps/notes") },
+  calculator: { label: "Calculator", width: 240, height: 360, minWidth: 220, minHeight: 340, load: () => import("./apps/calculator") },
 };
-const GAP = 12; // --desk-gap
-const CASCADE = 28;
+const GAP = 8; // --desk-gap
+const CASCADE = 24;
 let cascadeFrom: { x: number; y: number } | undefined;
 
 type Bounds = { x: number; y: number; width: number; height: number };
@@ -154,10 +154,10 @@ function terminalSize(): { width: number; height: number } {
     const glyph = Math.ceil(m.fontBoundingBoxAscent + m.fontBoundingBoxDescent) || Math.ceil(terminalFont.size * 1.2);
     cell = { width: m.width, height: Math.ceil(glyph * terminalFont.lineHeight) };
   }
-  // 80×24 cells + screen margin (2×8) + xterm scrollbar allowance (16) + header (40+1) + footer (32) + border (2).
+  // 80×24 cells + screen margin (2×8 wide, 2×4 tall) + xterm scrollbar allowance (16) + header (28+1) + footer (24) + border (2).
   return {
     width: Math.ceil(80 * cell.width) + 16 + 16 + 2,
-    height: 24 * cell.height + 16 + 41 + 32 + 2,
+    height: 24 * cell.height + 8 + 29 + 24 + 2,
   };
 }
 
@@ -169,8 +169,8 @@ function applyBounds(win: DesktopWindow, bounds: Bounds) {
   win.bounds = next;
 }
 
-// First window centred in the work area; each later one cascades 28 px from the last, wrapping to the top-left.
-// ponytail: windows within 28 px of the work area size can wrap onto the same spot; fine until screens get that small.
+// First window centred in the work area; each later one cascades 24 px from the last, wrapping to the top-left.
+// ponytail: windows within 24 px of the work area size can wrap onto the same spot; fine until screens get that small.
 function bestBounds(name: AppName): Bounds {
   const area = workArea();
   const size = name === "terminal" ? terminalSize() : apps[name];
