@@ -68,3 +68,9 @@ The Chrome check types sample keystrokes and two probe commands into the shared 
 - Edited a temporary host file with Terminal and Text Editor. Verified drag-and-drop moves for the file and a folder over HTTP/3, compared their actual host contents, and cleaned up the synthetic items. An earlier mouse probe selected a different file and exited before saving. The passing check verified the exact path before editing.
 - Verified the same running shell PID and a command’s retained output after a browser disconnect and desktop-service restart. Both services were active with zero automatic restarts afterward.
 - Re-ran the baseline Chrome gates over Tailscale. The slowest of five cold loads was 142.4 ms. Drag and resize p95 were both 16.7 ms. Terminal echo p95 was 47.7 ms over 50 keystrokes. Chrome used HTTP/3 for Files and WebTransport for Terminal.
+
+## Main desktop deployment on 2026-11-30
+
+- Built the frontend from the clean `origin/main` archive at `10354f473fcb7ed5f882c73b36fb977d1a64ff54`. Bun type-checking, build, and all six tests passed. The changes since v0.4.0 are frontend-only.
+- Deployed `main-10354f4` with Ansible. Verified the frontend bundle SHA-256 `32137f6ecff3852a76b4ffe901b28a037778dd14ea0b33cc85a2161b48c8468c` and the served entry point SHA-256 `d32e17de660079d58a1793d7316a6c561105e80b3dc9100f1f4419ac8d105819`. Reused the verified backend and restarted the desktop service. The host Terminal service kept PID 1525394. The v0.4.0 release remains available for rollback.
+- In Chrome over Tailscale, opened Calendar and navigated months, opened Calculator through the launcher and verified 2 + 2, read Home through Files over HTTP/3, and confirmed Terminal connected over QUIC.
