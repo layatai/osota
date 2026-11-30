@@ -113,10 +113,14 @@ func (f *Files) checkPath(name string) error {
 // directory pins the actual parent for host operations. Checking the opened inode
 // prevents a symbolic link substituted during the walk from redirecting access.
 func (f *Files) directory(name string) (*os.Root, error) {
+	return f.openDirectory(name, f.hostFolder)
+}
+
+func (f *Files) openDirectory(name string, literal bool) (*os.Root, error) {
 	if err := f.checkPath(name); err != nil {
 		return nil, err
 	}
-	if !f.hostFolder || name == "." {
+	if !literal || name == "." {
 		return f.root.OpenRoot(name)
 	}
 
@@ -130,21 +134,28 @@ func (f *Files) directory(name string) (*os.Root, error) {
 			_ = dir.Close()
 			return nil, err
 		}
-		if !info.IsDir() {
-			_ = dir.Close()
-			return nil, fs.ErrPermission
-		}
-		next, err := dir.OpenRoot(component)
+		next, err := openCheckedDirectory(dir, component, info)
 		_ = dir.Close()
 		if err != nil {
 			return nil, err
 		}
-		opened, err := next.Stat(".")
-		if err != nil || !os.SameFile(info, opened) {
-			_ = next.Close()
-			return nil, fs.ErrPermission
-		}
 		dir = next
 	}
 	return dir, nil
+}
+
+func openCheckedDirectory(parent *os.Root, name string, expected fs.FileInfo) (*os.Root, error) {
+	if !expected.IsDir() {
+		return nil, fs.ErrPermission
+	}
+	opened, err := parent.OpenRoot(name)
+	if err != nil {
+		return nil, err
+	}
+	info, err := opened.Stat(".")
+	if err != nil || !os.SameFile(expected, info) {
+		_ = opened.Close()
+		return nil, fs.ErrPermission
+	}
+	return opened, nil
 }

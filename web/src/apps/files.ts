@@ -1,6 +1,9 @@
+import { bindContextMenu, showContextMenu, type MenuItem } from '../context-menu'
 import { element, json, request, withQuery, type AppContext, type AppInstance } from '../shared'
 
 type Entry = { name: string; path: string; kind: 'file' | 'folder' | 'other'; size: number; modified: string }
+type Operation = 'copy' | 'move'
+let clipboard: { entry: Entry; location: string; operation: Operation } | undefined
 const modifiedDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' })
 const fileURL = (path: string, location: string) => withQuery('/api/file', { path, location })
 
@@ -40,6 +43,7 @@ export function mount(host: HTMLElement, context: AppContext): AppInstance {
   addLocation('Workspace')
 
   const main = element('section', 'os-box-main')
+  main.tabIndex = -1
   const heading = element('h2', 'os-files-title', 'Workspace')
   const pathLabel = element('span', 'os-files-path', '/')
   const pathBar = element('div', 'os-path-bar')
@@ -65,7 +69,12 @@ export function mount(host: HTMLElement, context: AppContext): AppInstance {
   const download = element('a', 'os-action', 'Download')
   download.download = ''
   const remove = button('Delete', () => showDialog('delete'), 'os-action-danger')
-  toolbar.append(newFile, newFolder, uploadButton, openButton, download, remove, upload)
+  const paste = button('Paste', () => void pasteInto(directory))
+  const more = button('Actions', () => {
+    if (selected) showContextMenu(more, 'File actions', itemActions(selected))
+  })
+  more.setAttribute('aria-haspopup', 'menu')
+  toolbar.append(newFile, newFolder, uploadButton, openButton, download, remove, paste, more, upload)
 
   const tableScroll = element('div', 'os-table-scroll')
   const table = element('table', 'os-file-table')
@@ -113,7 +122,7 @@ export function mount(host: HTMLElement, context: AppContext): AppInstance {
   let listing: AbortController | undefined
   let loaded = false
   let busy = false
-  let mode: 'file' | 'folder' | 'delete' = 'file'
+  let mode: 'file' | 'folder' | 'delete' | 'rename' = 'file'
   let disposed = false
 
   function selection() {
@@ -122,6 +131,8 @@ export function mount(host: HTMLElement, context: AppContext): AppInstance {
     if (selected?.kind === 'file') download.href = withQuery('/api/download', { path: selected.path, location })
     else download.removeAttribute('href')
     remove.hidden = !selected
+    more.hidden = !selected
+    paste.hidden = !clipboard
     for (const row of body.rows) {
       const active = row.dataset.path === selected?.path
       row.classList.toggle('os-selected', active)
@@ -208,21 +219,24 @@ export function mount(host: HTMLElement, context: AppContext): AppInstance {
   }
 
   function showDialog(action: typeof mode) {
-    if (busy || dialog.open || (action === 'delete' && !selected)) return
+    if (busy || dialog.open || ((action === 'delete' || action === 'rename') && !selected)) return
     mode = action
     const deleting = mode === 'delete'
-    dialogTitle.textContent = deleting ? 'Delete item?' : mode === 'file' ? 'New file' : 'New folder'
+    dialogTitle.textContent = deleting ? 'Delete item?' : mode === 'rename' ? 'Rename item' : mode === 'file' ? 'New file' : 'New folder'
     dialogMessage.textContent = deleting ? `${selected!.name} will be removed from ${location === 'Workspace' ? 'the workspace' : location}.` : ''
     dialogMessage.hidden = !deleting
     nameLabel.hidden = deleting
     name.disabled = deleting
-    name.value = ''
+    name.value = mode === 'rename' ? selected!.name : ''
     dialogError.textContent = ''
-    confirmDialog.textContent = deleting ? 'Delete' : 'Create'
+    confirmDialog.textContent = deleting ? 'Delete' : mode === 'rename' ? 'Rename' : 'Create'
     confirmDialog.classList.toggle('os-action-danger', deleting)
     dialog.showModal()
     if (deleting) cancelDialog.focus()
-    else name.focus()
+    else {
+      name.focus()
+      if (mode === 'rename') name.select()
+    }
   }
 
   dialog.addEventListener('cancel', event => { if (busy) event.preventDefault() })
@@ -241,6 +255,17 @@ export function mount(host: HTMLElement, context: AppContext): AppInstance {
     const target = mode === 'delete' ? selected!.path : join(current, value)
     try {
       switch (mode) {
+        case 'rename': {
+          const original = selected!.path
+          if (original !== target) {
+            await transfer('move', original, currentLocation, target, currentLocation)
+            if (clipboard?.location === currentLocation && clipboard.entry.path === original) {
+              clipboard = { ...clipboard, entry: { ...clipboard.entry, name: value, path: target } }
+            }
+            selected = { ...selected!, name: value, path: target }
+          }
+          break
+        }
         case 'file': await request(fileURL(target, currentLocation), json('PUT', { content: '', version: '' })); break
         case 'folder': await request(withQuery('/api/folder', { path: target, location: currentLocation }), { method: 'POST' }); break
         case 'delete': await request(fileURL(target, currentLocation), { method: 'DELETE' }); break
@@ -254,6 +279,109 @@ export function mount(host: HTMLElement, context: AppContext): AppInstance {
     } finally {
       busy = false
       cancelDialog.disabled = confirmDialog.disabled = false
+    }
+  })
+
+  function transfer(operation: Operation, from: string, source: string, to: string, destination: string) {
+    return request<void>(withQuery('/api/transfer', { location: source }), json('POST', { operation, from, to, destination }))
+  }
+
+  function remember(entry: Entry, operation: Operation) {
+    clipboard = { entry, operation, location }
+    selection()
+    status.textContent = `Ready to ${operation} ${entry.name}. Choose Paste in the destination folder.`
+  }
+
+  async function pasteInto(folder: string) {
+    if (!clipboard || busy || dialog.open) return
+    const item = clipboard
+    const destination = location
+    const ordinaryName = item.entry.name
+    const sameFolder = item.location === destination && parent(item.entry.path) === folder
+    if (sameFolder && item.operation === 'move') {
+      showStatus(new Error('This item is already in that folder.'))
+      return
+    }
+    const label = sameFolder ? duplicateName(item.entry, entries) : ordinaryName
+    const target = join(folder, label)
+    busy = true
+    status.textContent = item.operation === 'copy' ? 'Copying…' : 'Moving…'
+    status.classList.remove('os-error')
+    try {
+      await transfer(item.operation, item.entry.path, item.location, target, destination)
+      if (item.operation === 'move') clipboard = undefined
+      if (!disposed && location === destination) {
+        await navigate(directory)
+        status.textContent = `${label} ${item.operation === 'copy' ? 'copied' : 'moved'}.`
+      }
+    } catch (error) {
+      if (!disposed) showStatus(error)
+    } finally {
+      busy = false
+      if (!disposed) paste.hidden = !clipboard
+    }
+  }
+
+  function edit(entry: Entry, action: 'rename' | 'delete') {
+    selected = entry
+    selection()
+    showDialog(action)
+  }
+
+  function itemActions(entry: Entry): MenuItem[] {
+    return [
+      { label: 'Open', disabled: entry.kind === 'other', action: () => open(entry) },
+      { label: 'Download', disabled: entry.kind !== 'file', action: () => {
+        selected = entry
+        selection()
+        download.click()
+      } },
+      null,
+      { label: 'Rename…', disabled: busy, action: () => edit(entry, 'rename') },
+      { label: 'Copy', disabled: busy, action: () => remember(entry, 'copy') },
+      { label: 'Cut', disabled: busy, action: () => remember(entry, 'move') },
+      ...(entry.kind === 'folder' && clipboard ? [
+        { label: 'Paste Into', disabled: busy, action: () => void pasteInto(entry.path) },
+      ] : []),
+      null,
+      { label: 'Delete…', disabled: busy, danger: true, action: () => edit(entry, 'delete') },
+    ]
+  }
+
+  bindContextMenu(main, 'Files', (clicked) => {
+    if (clicked.closest('input, select, textarea, [contenteditable=true]')) return []
+    const row = clicked.closest<HTMLTableRowElement>('tr[data-path]')
+    const entry = entries.find((item) => item.path === row?.dataset.path)
+    if (entry) {
+      selected = entry
+      selection()
+      return itemActions(entry)
+    }
+    return [
+      { label: 'New File…', disabled: busy, action: () => showDialog('file') },
+      { label: 'New Folder…', disabled: busy, action: () => showDialog('folder') },
+      { label: 'Upload…', disabled: busy, action: () => upload.click() },
+      null,
+      { label: 'Paste', disabled: busy || !clipboard, action: () => void pasteInto(directory) },
+      { label: 'Refresh', action: () => void navigate(directory) },
+    ]
+  })
+  main.addEventListener('keydown', (event) => {
+    if (busy || dialog.open || event.defaultPrevented || !(event.target instanceof Element) ||
+      event.target.closest('input, select, textarea, [contenteditable=true]')) return
+    if (event.key === 'F2' && selected) {
+      event.preventDefault()
+      showDialog('rename')
+      return
+    }
+    if ((!event.metaKey && !event.ctrlKey) || event.altKey || event.shiftKey) return
+    const key = event.key.toLowerCase()
+    if (key === 'v' && clipboard) {
+      event.preventDefault()
+      void pasteInto(directory)
+    } else if ((key === 'c' || key === 'x') && selected && !window.getSelection()?.toString()) {
+      event.preventDefault()
+      remember(selected, key === 'c' ? 'copy' : 'move')
     }
   })
 
@@ -309,6 +437,16 @@ function validName(name: string) {
 function join(directory: string, name: string) { return directory === '.' ? name : `${directory}/${name}` }
 
 function parent(directory: string) { return directory.split('/').slice(0, -1).join('/') || '.' }
+
+function duplicateName(entry: Entry, entries: Entry[]) {
+  const extensionAt = entry.kind === 'file' ? entry.name.lastIndexOf('.') : -1
+  const stem = extensionAt > 0 ? entry.name.slice(0, extensionAt) : entry.name
+  const extension = extensionAt > 0 ? entry.name.slice(extensionAt) : ''
+  const names = new Set(entries.map(item => item.name))
+  let name = `${stem} copy${extension}`
+  for (let i = 2; names.has(name); i++) name = `${stem} copy ${i}${extension}`
+  return name
+}
 
 function fileSize(size: number) {
   if (size < 1024) return `${size} B`

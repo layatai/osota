@@ -73,6 +73,28 @@ func registerAPI(mux *http.ServeMux, locations workspace.Locations, notes *works
 		w.Header().Set("Cache-Control", "no-store")
 		http.ServeContent(w, r, path.Base(name), info.ModTime(), file)
 	})
+	fileRoute("POST /api/transfer", func(files *workspace.Files, w http.ResponseWriter, r *http.Request) {
+		var transfer struct {
+			Operation   string `json:"operation"`
+			From        string `json:"from"`
+			To          string `json:"to"`
+			Destination string `json:"destination"`
+		}
+		if !decode(w, r, &transfer) {
+			return
+		}
+		target, ok := locations[transfer.Destination]
+		if !ok {
+			http.Error(w, "Unknown file location", http.StatusNotFound)
+			return
+		}
+		if transfer.Operation != "copy" && transfer.Operation != "move" {
+			reply(w, nil, workspace.ErrPath)
+			return
+		}
+		reply(w, nil, files.Transfer(r.Context(), transfer.From, target, transfer.To, transfer.Operation == "move"))
+	})
+
 	mux.HandleFunc("GET /api/notes", func(w http.ResponseWriter, _ *http.Request) {
 		items, err := notes.List()
 		reply(w, items, err)
@@ -123,13 +145,15 @@ func reply(w http.ResponseWriter, value any, err error) {
 	}
 	code, message := http.StatusInternalServerError, "Workspace operation failed"
 	switch {
-	case errors.Is(err, workspace.ErrPath):
+	case errors.Is(err, workspace.ErrPath), errors.Is(err, workspace.ErrIntoSelf), errors.Is(err, workspace.ErrCrossFilesystem):
 		code, message = http.StatusBadRequest, err.Error()
+	case errors.Is(err, workspace.ErrNameInUse):
+		code, message = http.StatusConflict, err.Error()
 	case errors.Is(err, workspace.ErrConflict), errors.Is(err, fs.ErrExist):
 		code, message = http.StatusConflict, workspace.ErrConflict.Error()
 	case errors.Is(err, workspace.ErrTooLarge):
 		code, message = http.StatusRequestEntityTooLarge, err.Error()
-	case errors.Is(err, workspace.ErrText):
+	case errors.Is(err, workspace.ErrText), errors.Is(err, workspace.ErrUnsupportedItem):
 		code, message = http.StatusUnsupportedMediaType, err.Error()
 	case errors.Is(err, fs.ErrNotExist):
 		code, message = http.StatusNotFound, "File or folder no longer exists"

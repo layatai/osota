@@ -1,3 +1,4 @@
+import { bindContextMenu, type MenuItem } from "./context-menu";
 import "./style.css";
 import "./apps.css";
 import { appIcon } from "./icons";
@@ -19,7 +20,9 @@ type DesktopWindow = {
   bounds: Bounds;
   minimized: boolean;
   restore?: Bounds;
+  minimize: HTMLButtonElement;
   maximize: HTMLButtonElement;
+  close: HTMLButtonElement;
   z: number;
   instance?: AppInstance;
   ready?: Promise<AppInstance | undefined>;
@@ -270,7 +273,7 @@ function makeWindow(name: AppName): DesktopWindow {
   element.append(header, host, resize);
   space.append(element);
   const win: DesktopWindow = {
-    name, element, host, maximize, minimized: false,
+    name, element, host, minimize, maximize, close, minimized: false,
     z: 0, bounds: { x: 0, y: 0, width: -1, height: -1 },
   };
   applyBounds(win, bestBounds(name));
@@ -279,6 +282,7 @@ function makeWindow(name: AppName): DesktopWindow {
   header.addEventListener("dblclick", (event) => {
     if (!(event.target instanceof Element && event.target.closest(".window-controls"))) maximizeWindow(win);
   });
+  bindContextMenu(header, `${label} window`, () => windowActions(win));
   bindGeometry(win, header, move, false);
   bindGeometry(win, resize, resize, true);
   return win;
@@ -321,6 +325,16 @@ async function openApp(name: AppName, focusContent = true) {
   return mountWindow(win);
 }
 
+function windowActions(win: DesktopWindow): MenuItem[] {
+  if (win.minimized) return [{ label: "Close", action: () => win.close.click() }];
+  return [
+    { label: "Minimize", action: () => win.minimize.click() },
+    { label: win.restore ? "Restore" : "Maximize", action: () => win.maximize.click() },
+    null,
+    { label: "Close", action: () => win.close.click() },
+  ];
+}
+
 for (const name of names) {
   const label = apps[name].label;
   const shortcut = button(label, () => { closeMenus(); void openApp(name); });
@@ -331,6 +345,12 @@ for (const name of names) {
   shortcut.append(appIcon(name), caption);
   dock.append(shortcut);
   dockButtons.set(name, shortcut);
+  bindContextMenu(shortcut, `${label} dock menu`, () => {
+    const win = windows.get(name);
+    const actions: MenuItem[] = [{ label: win ? "Show" : "Open", action: () => void openApp(name) }];
+    if (win) actions.push(null, ...windowActions(win));
+    return actions;
+  });
 
   const item = button(label, () => { closeMenus(); void openApp(name); });
   item.textContent = label;
@@ -355,7 +375,17 @@ document.addEventListener("keydown", (event) => {
   open.open = false;
   open.querySelector("summary")?.focus();
 });
-document.querySelector("#workspace-shortcut")!.addEventListener("click", () => { void openApp("files"); });
+const workspaceShortcut = document.querySelector<HTMLButtonElement>("#workspace-shortcut")!;
+workspaceShortcut.addEventListener("click", () => { void openApp("files"); });
+bindContextMenu(workspaceShortcut, "Workspace", () => [
+  { label: "Open Files", action: () => void openApp("files") },
+]);
+const desktop = document.querySelector<HTMLElement>(".desktop")!;
+desktop.tabIndex = 0;
+bindContextMenu(desktop, "Desktop", (clicked) =>
+  clicked.closest(".desktop-window, .dock, .workspace-shortcut") ? [] :
+    names.map((app) => ({ label: `Open ${apps[app].label}`, action: () => void openApp(app) })),
+);
 
 const clock = document.querySelector<HTMLTimeElement>("#desktop-clock")!;
 const clockFormat = new Intl.DateTimeFormat("en", {

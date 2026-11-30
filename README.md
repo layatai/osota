@@ -26,6 +26,8 @@ Add named, absolute directory paths to `~/.local/state/osota/data/app/folders.js
 
 Restart the desktop with `systemctl --user restart osota.service`. Files and Text Editor use the original files in each configured folder. Access follows the service account’s Linux permissions. Osota’s private data, TLS files, and active release files are protected. The Terminal container continues to mount the Osota workspace.
 
+Right-click a file or folder in Files for **Rename**, **Copy**, or **Cut**. Navigate to a destination and choose **Paste**, or right-click a folder and choose **Paste Into**. Existing destination items are protected from replacement. Moves require the source and destination to be on the same filesystem. The desktop, window titles, and dock also have right-click menus. Press **Shift+F10** on a focused item to open its menu from the keyboard.
+
 ## Build
 
 Use Go 1.27.4 and Bun 1.3.14. Run these commands from the checkout root.
