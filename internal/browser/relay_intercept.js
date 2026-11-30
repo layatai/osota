@@ -67,4 +67,37 @@
   navigator.sendBeacon = function(url, body) {
     return sendBeacon.call(this, relay(url), body);
   };
+
+  const assetAttributes = [
+    [HTMLImageElement, ["src", "srcset"]],
+    [HTMLScriptElement, ["src"]],
+    [HTMLLinkElement, ["href"]],
+    [HTMLMediaElement, ["src"]],
+    [HTMLVideoElement, ["poster"]],
+    [HTMLSourceElement, ["src", "srcset"]],
+    [HTMLTrackElement, ["src"]],
+  ];
+  function assetURL(name, value) {
+    if (name !== "srcset") return relay(value);
+    const list = String(value);
+    return /data:/i.test(list) ? list : list.replace(/(^|,\s*)((?:https?:)?\/\/[^\s,]+)/g,
+      (_, prefix, url) => prefix + relay(url));
+  }
+  const setAttribute = Element.prototype.setAttribute;
+  Element.prototype.setAttribute = function(name, value) {
+    const attribute = String(name).toLowerCase();
+    if (assetAttributes.some(([element, names]) => names.includes(attribute) && this instanceof element)) {
+      value = assetURL(attribute, value);
+    }
+    return setAttribute.call(this, name, value);
+  };
+  for (const [element, attributes] of assetAttributes) {
+    for (const name of attributes) {
+      const property = Object.getOwnPropertyDescriptor(element.prototype, name);
+      Object.defineProperty(element.prototype, name, {
+        ...property,
+        set(value) { property.set.call(this, assetURL(name, value)); },
+      });
+    }
+  }
 })();

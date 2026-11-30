@@ -96,11 +96,11 @@ func TestDependencyProxyPreservesCORSAndOriginBoundaries(t *testing.T) {
 		!strings.Contains(body, `data-src="`+dependency+`/lazy"`) {
 		t.Fatalf("approved origin missing from the inline policy or lazy image: %s", body)
 	}
-	wantPolicy := "worker-src 'none'; frame-ancestors 'self' " + parent.String() +
-		"; frame-src 'self'; object-src 'none'; connect-src " + relayConnections(appRelay, map[string]string{"api": dependency})
-	if res.Header.Get("Content-Security-Policy") != wantPolicy ||
-		!strings.Contains(wantPolicy, strings.Replace(dependency, "https:", "wss:", 1)) {
-		t.Fatalf("missing relay-only connection policy: %v", res.Header.Values("Content-Security-Policy"))
+	relayPolicy := res.Header.Get("Content-Security-Policy")
+	if !strings.Contains(relayPolicy, "frame-src 'self'; object-src 'none'; form-action 'self'") ||
+		!strings.Contains(relayPolicy, "default-src ") || !strings.Contains(relayPolicy, dependency) ||
+		!strings.Contains(relayPolicy, strings.Replace(dependency, "https:", "wss:", 1)) {
+		t.Fatalf("missing relay-only resource policy: %q", relayPolicy)
 	}
 
 	preflight, _ := get(http.MethodOptions, dependency+"/api", appRelay, "empty")

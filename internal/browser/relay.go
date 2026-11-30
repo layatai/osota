@@ -180,7 +180,7 @@ func (m *Relays) listen(target *url.URL, intercept bool, parent *relay) (*relay,
 	proxy := m.proxy(route, &url.URL{Scheme: target.Scheme, Host: target.Host}, intercept)
 	policy := "worker-src 'none'; frame-ancestors 'self' " + m.origin.String()
 	if intercept {
-		policy += "; frame-src 'self'; object-src 'none'; connect-src " + relayConnections(route.origin, route.dependencies)
+		policy += "; " + relayContentPolicy(route.origin, route.dependencies)
 	}
 	if parent != nil {
 		policy = "frame-ancestors 'none'; sandbox"
@@ -243,13 +243,19 @@ func (m *Relays) listen(target *url.URL, intercept bool, parent *relay) (*relay,
 	return route, nil
 }
 
-func relayConnections(origin string, dependencies map[string]string) string {
-	sources := []string{origin, "wss" + strings.TrimPrefix(origin, "https")}
+func relayContentPolicy(origin string, dependencies map[string]string) string {
+	sources := []string{origin}
 	for _, dependency := range dependencies {
-		sources = append(sources, dependency, "wss"+strings.TrimPrefix(dependency, "https"))
+		sources = append(sources, dependency)
 	}
 	sort.Strings(sources)
-	return strings.Join(sources, " ")
+	resourceOrigins := strings.Join(sources, " ")
+	sockets := strings.ReplaceAll(resourceOrigins, "https://", "wss://")
+	return "frame-src 'self'; object-src 'none'; form-action 'self'; base-uri 'self'; " +
+		"connect-src " + resourceOrigins + " " + sockets + "; " +
+		"default-src " + resourceOrigins + " data: blob:; " +
+		"script-src " + resourceOrigins + " data: blob: 'unsafe-inline' 'unsafe-eval'; " +
+		"style-src " + resourceOrigins + " data: blob: 'unsafe-inline'"
 }
 
 func (m *Relays) proxy(route *relay, target *url.URL, intercept bool) *httputil.ReverseProxy {
