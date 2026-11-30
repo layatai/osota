@@ -30,30 +30,7 @@ func isDocumentRequest(r *http.Request) bool {
 	return strings.Contains(strings.ToLower(r.Header.Get("Accept")), "text/html")
 }
 
-func interceptFrameRedirect(response *http.Response, relayOrigin string, parent, upstream, destination *url.URL) bool {
-	switch response.StatusCode {
-	case http.StatusMovedPermanently, http.StatusFound, http.StatusSeeOther, http.StatusTemporaryRedirect, http.StatusPermanentRedirect:
-	default:
-		return false
-	}
-	_ = response.Body.Close()
-	body := `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Website redirect</title><main><h1>This site redirects to another address</h1>`
-	if (destination.Scheme == "http" || destination.Scheme == "https") && destination.Hostname() != "" && destination.User == nil {
-		body += `<p><a href="` + html.EscapeString(destination.String()) + `">Continue to ` +
-			html.EscapeString(destination.Host) + `</a></p>`
-	}
-	body += `</main>`
-	response.Header = http.Header{
-		"Content-Type":            {"text/html; charset=utf-8"},
-		"Content-Security-Policy": {"default-src 'none'; script-src 'self'"},
-	}
-	response.StatusCode, response.Status = http.StatusOK, "200 OK"
-	setHTMLBody(response, interceptMarkup([]byte(body), relayOrigin, parent.String(), upstream, nil))
-	return true
-}
-
-func interceptHTMLResponse(response *http.Response, relayOrigin string, parent, upstream *url.URL, overrideFrame bool, dependencies map[string]string) error {
+func interceptHTMLResponse(response *http.Response, relayOrigin string, parent, upstream *url.URL, dependencies map[string]string) error {
 	request := response.Request
 	if request == nil || request.Method == http.MethodHead ||
 		!isDocumentRequest(request) || response.StatusCode < 200 || response.StatusCode == http.StatusNoContent ||
@@ -61,18 +38,8 @@ func interceptHTMLResponse(response *http.Response, relayOrigin string, parent, 
 		return nil
 	}
 	if request.Header.Get("Sec-Fetch-Dest") == "iframe" {
-		if overrideFrame {
-			// A link in the iframe can initiate a same-origin request inside Osota's frame.
-			patchFrameAncestors(response.Header, parent.String())
-		} else if request.Header.Get("Sec-Fetch-Site") != "same-origin" && frameBlocked(response.Header, parent) {
-			_ = response.Body.Close()
-			body := []byte(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Embedding blocked</title><main><h1>This site blocks embedding</h1><p>Open this page in Chrome or choose Interactive in the Browser toolbar.</p></main>`)
-			response.Header = http.Header{"Content-Type": {"text/html; charset=utf-8"}, "Content-Security-Policy": {"default-src 'none'"}}
-			response.StatusCode, response.Status = http.StatusForbidden, "403 Forbidden"
-			setHTMLBody(response, body)
-			return nil
-		}
+		patchFrameAncestors(response.Header, parent.String())
+		response.Header.Del("X-Frame-Options")
 	}
 
 	kind, params, err := mime.ParseMediaType(response.Header.Get("Content-Type"))
@@ -113,57 +80,29 @@ func setHTMLBody(response *http.Response, body []byte) {
 	}
 }
 
-// Only replace framing failures that can be established without changing an upstream policy.
-func frameBlocked(headers http.Header, parent *url.URL) bool {
-	hasAncestors := false
-	for _, header := range headers.Values("Content-Security-Policy") {
-		for policy := range strings.SplitSeq(header, ",") {
-			for directive := range strings.SplitSeq(policy, ";") {
+func patchFrameAncestors(headers http.Header, parent string) {
+	const name = "Content-Security-Policy"
+	values := headers.Values(name)
+	found := false
+	for i, value := range values {
+		policies := strings.Split(value, ",")
+		for j, policy := range policies {
+			directives := strings.Split(policy, ";")
+			for k, directive := range directives {
 				fields := strings.Fields(directive)
-				if len(fields) == 0 || !strings.EqualFold(fields[0], "frame-ancestors") {
-					continue
-				}
-				hasAncestors = true
-				possible := false
-				for _, source := range fields[1:] {
-					if couldFrame(source, parent) {
-						possible = true
-						break
-					}
-				}
-				if !possible {
-					return true
-				}
-				break
-			}
-		}
-	}
-	if !hasAncestors {
-		for _, header := range headers.Values("X-Frame-Options") {
-			for option := range strings.SplitSeq(header, ",") {
-				switch strings.ToUpper(strings.TrimSpace(option)) {
-				case "DENY", "SAMEORIGIN":
-					return true
+				if len(fields) > 0 && strings.EqualFold(fields[0], "frame-ancestors") {
+					leading := directive[:len(directive)-len(strings.TrimLeft(directive, " \t"))]
+					directives[k] = leading + "frame-ancestors " + parent
+					found = true
 				}
 			}
+			policies[j] = strings.Join(directives, ";")
 		}
+		values[i] = strings.Join(policies, ",")
 	}
-	return false
-}
-
-func couldFrame(source string, parent *url.URL) bool {
-	switch strings.ToLower(source) {
-	case "'none'", "'self'":
-		return false
+	if !found {
+		headers.Add(name, "frame-ancestors "+parent)
 	}
-	u, err := url.Parse(source)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.User != nil {
-		return true
-	}
-	expected := strings.ToLower(parent.Hostname())
-	host := strings.ToLower(u.Hostname())
-	return host == "*" || host == expected ||
-		(strings.HasPrefix(host, "*.") && strings.HasSuffix(expected, host[1:]))
 }
 
 var srcsetURLs = regexp.MustCompile(`(^|,\s*)((?:https?:)?//[^\s,]+)`)

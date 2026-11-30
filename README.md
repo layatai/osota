@@ -38,7 +38,7 @@ Open **Settings → Web Apps**, enter a name and a full website URL, then select
 
 Open **Browser** from the dock or launcher. Enter a public URL, a server hostname, or an address such as `localhost:3000`, `127.0.0.1:3000`, or `[::1]:3000`. For a bare name with an explicit port other than `443`, Browser starts with HTTP. Include `https://` when that port uses TLS.
 
-Chrome renders the page while Osota relays its same-origin requests through the Linux server's resolver. Each relayed site uses a separate HTTPS origin on the server's address, so the owner must be able to reach the server's ephemeral TCP ports over Tailscale. Absolute links to other origins can leave the relay. Sites that block embedding can be opened with **Open in Chrome**. **Interactive** starts a sandboxed Chromium session on the server when Chromium is installed. The fallback uses a temporary profile, so it starts without your usual Chrome sign-ins.
+Chrome renders the page while Osota relays its same-origin requests through the Linux server's resolver. Each relayed site uses a separate HTTPS origin on the server's address, so the owner must be able to reach the server's ephemeral TCP ports over Tailscale. Absolute links to other origins can leave the relay. Use **Open in Chrome** for sites that don’t work in HTML mode. **Interactive** starts a sandboxed Chromium session on the server when Chromium is installed. The fallback uses a temporary profile, so it starts without your usual Chrome sign-ins.
 
 The relay stores HTTP cookies on the server, keeps them separate by upstream site, and disables service workers. Use **Interactive** for apps that depend on JavaScript-managed browser cookies or service workers.
 
@@ -48,13 +48,11 @@ The relay stores HTTP cookies on the server, keeps them separate by upstream sit
 
 Video uses VP8 on a separate QUIC stream from keyboard and pointer input. Install FFmpeg with the `libvpx` encoder on the Linux server for video. Chrome decodes VP8 with WebCodecs. Osota uses image streaming when either side lacks video support.
 
-Choose **HTML** to frame the original page on a separate relay origin. Osota rewrites absolute same-origin links and assets and intercepts same-origin Fetch, XHR, WebSocket, and EventSource requests. The site's script and framing policies still apply. If you control the site, allow your Osota origin in its `frame-ancestors` policy and allow same-origin scripts for the interceptor. **Interactive** and **Open in Chrome** remain available for sites that prohibit embedding.
-
-For a site you explicitly want to frame, set `OSOTA_HTML_FRAME_OVERRIDES` to a comma-separated list of exact upstream origins, such as `https://vnexpress.net`. For those origins in HTML mode, the relay sets `frame-ancestors` to the Osota desktop origin and preserves the other CSP directives. Wildcards are unsupported.
+Choose **HTML** to frame the original page on a separate relay origin. Osota rewrites absolute same-origin links and assets and intercepts same-origin Fetch, XHR, WebSocket, and EventSource requests. For iframe responses, the relay removes `X-Frame-Options` and sets `frame-ancestors` to the Osota desktop origin. This applies to all sites in HTML mode. Other upstream restrictions, such as script policies, still apply.
 
 Set `OSOTA_HTML_PROXY_DEPENDENCIES` to route approved API and asset origins through the server in **HTML** mode. For example, `{"http://localhost:3000":["http://localhost:8080","https://assets.example.com"]}` associates the site on port 3000 with its API and assets. Each dependency gets a separate relay origin. The proxy translates the browser origin back to the original app origin for CORS and honors the upstream's response. HTML mode restricts connections and subresource loads to those relays. It rewrites common HTML asset URLs and Fetch, XMLHttpRequest, WebSocket, EventSource, and beacon URLs for those origins.
 
-HTML links to the current site use its relay, including links that ask for a new tab. Osota asks before opening a link or following a redirect to another origin through the server. Nested frames use the current site's relay, and the destination's embedding policy applies.
+HTML links to the current site use its relay, including links that ask for a new tab. HTTPS redirects between a domain and its `www` name follow automatically. Other cross-origin redirects offer a Continue button without a second confirmation. Ordinary cross-origin links still ask before opening through the server. If a site returns an HTML error with HTTP 400 to the iframe, Osota offers the server-rendered view instead. Nested frames are limited to the current site's relay.
 
 **Settings → Network** shows the server's hostname, addresses, nameservers, and DNS search domains. It also shows per-interface DNS where systemd-resolved reports it.
 

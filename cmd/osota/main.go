@@ -156,9 +156,6 @@ func serve(ctx context.Context, args []string) error {
 	registerAPI(mux, locations, notes)
 	relays := browser.NewRelays(addr, origin, tlsConfig, authorise)
 	defer relays.Close()
-	if err := relays.SetHTMLFrameOverrides(os.Getenv("OSOTA_HTML_FRAME_OVERRIDES")); err != nil {
-		return err
-	}
 	if err := relays.SetHTMLProxyDependencies(os.Getenv("OSOTA_HTML_PROXY_DEPENDENCIES")); err != nil {
 		return err
 	}

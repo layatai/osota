@@ -4,6 +4,7 @@ import { browserDOM } from "./browser-dom";
 import { receiveBrowserMedia } from "./browser-video";
 
 type Route = { address: string; url: string };
+type FrameHandoff = { address: string; interactive?: boolean };
 type RenderMode = "dom" | "stream" | "read";
 type RenderMessage =
   | { type: "ready" }
@@ -62,6 +63,8 @@ export function mount(host: HTMLElement): AppInstance {
   const length = state(0);
   let disposed = false;
   let navigation: AbortController | undefined;
+  let openingFrame = false;
+  let redirectHops = 0;
   let renderConnection: WebTransport | undefined;
   let renderAttempt = 0;
   let ready = false;
@@ -140,8 +143,9 @@ export function mount(host: HTMLElement): AppInstance {
     clearReader();
   }
 
-  async function navigate(value: string, addToHistory = true) {
+  async function navigate(value: string, historyMode: "push" | "traverse" | "redirect" = "push") {
     if (!value.trim()) return;
+    if (historyMode !== "redirect") redirectHops = 0;
     if (rendering.value) {
       pendingAddress = value;
       domFailed = false;
@@ -149,12 +153,13 @@ export function mount(host: HTMLElement): AppInstance {
         if (rendering.value === "read") readSnapshot(value);
         else send({ type: "navigate", address: value });
       }
-      if (addToHistory) remember(value);
+      if (historyMode === "push") remember(value);
       return;
     }
     navigation?.abort();
     const current = new AbortController();
     navigation = current;
+    openingFrame = true;
     status.value = "Opening through the server…";
     try {
       const intercept = htmlIframe.value;
@@ -165,10 +170,13 @@ export function mount(host: HTMLElement): AppInstance {
       iframe.title = intercept ? "HTML website" : "Website";
       iframe.hidden = false;
       iframe.src = route.url;
-      if (addToHistory) remember(route.address);
+      if (historyMode === "push") remember(route.address);
+      if (historyMode === "redirect") history[index.value] = route.address;
       status.value = "";
     } catch (error) {
       if (!current.signal.aborted) status.value = error instanceof Error ? error.message : "Could not open the website.";
+    } finally {
+      if (navigation === current) openingFrame = false;
     }
   }
 
@@ -179,11 +187,36 @@ export function mount(host: HTMLElement): AppInstance {
     index.value = history.length - 1;
   }
 
+  async function followFrameHandoff(source: string, ticket: string) {
+    const current = navigation;
+    try {
+      const handoff = await request<FrameHandoff>("/api/browser/handoff", json("POST", {
+        source, ticket, activated: navigator.userActivation.isActive,
+      }));
+      if (disposed || navigation !== current || !htmlIframe.value || rendering.value) return;
+      if (handoff.interactive) {
+        address.value = handoff.address;
+        void renderOnServer("stream");
+      } else if (redirectHops >= 10) {
+        status.value = "Too many redirects.";
+      } else {
+        redirectHops++;
+        void navigate(handoff.address, "redirect");
+      }
+    } catch {
+      // Only relay-issued handoffs can navigate without the normal link confirmation.
+    }
+  }
+
   function receiveFrameNavigation(event: MessageEvent) {
     const route = activeRoute.value;
-    if (!htmlIframe.value || rendering.value || !route || iframe.hidden ||
-        event.source !== iframe.contentWindow || event.origin !== new URL(route.url).origin ||
-        typeof event.data?.url !== "string" || !URL.canParse(event.data.url)) return;
+    if (!htmlIframe.value || rendering.value || openingFrame || !route || iframe.hidden ||
+        event.source !== iframe.contentWindow || event.origin !== new URL(route.url).origin) return;
+    if (event.data?.type === "osota-html-handoff" && typeof event.data.ticket === "string") {
+      void followFrameHandoff(event.origin, event.data.ticket);
+      return;
+    }
+    if (typeof event.data?.url !== "string" || !URL.canParse(event.data.url)) return;
     const url = new URL(event.data.url);
     if (event.data.type === "osota-html-location" && url.origin === event.origin) {
       const upstream = new URL(route.address);
@@ -192,6 +225,7 @@ export function mount(host: HTMLElement): AppInstance {
       upstream.hash = url.hash;
       activeRoute.value = { address: upstream.href, url: url.href };
       if (upstream.href !== route.address) address.value = upstream.href;
+      redirectHops = 0;
       remember(upstream.href);
     } else if (event.data.type === "osota-html-link" && navigator.userActivation.isActive &&
         (url.protocol === "http:" || url.protocol === "https:") && !url.username && !url.password &&
@@ -207,7 +241,7 @@ export function mount(host: HTMLElement): AppInstance {
     if (destination === undefined) return;
     index.value = next;
     address.value = destination;
-    void navigate(destination, false);
+    void navigate(destination, "traverse");
   }
 
   function clearReader() {
@@ -452,7 +486,10 @@ export function mount(host: HTMLElement): AppInstance {
       }
       send({ type: "reload" });
     }
-    else if (activeRoute.value) iframe.src = activeRoute.value.url;
+    else if (activeRoute.value) {
+      redirectHops = 0;
+      iframe.src = activeRoute.value.url;
+    }
   }
 
   const tool = (label: string, systemName: string, action: () => void) =>
@@ -462,7 +499,7 @@ export function mount(host: HTMLElement): AppInstance {
     if (!rendering.value && htmlIframe.value === intercept) return;
     stopRenderer();
     htmlIframe.value = intercept;
-    void navigate(address.value, false);
+    void navigate(address.value, "traverse");
   }
 
   const modeButton = (mode: RenderMode | "page" | "html", title: string, label: string, systemName: string, action: () => void) =>

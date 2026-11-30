@@ -6,6 +6,8 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"net/url"
+	"reflect"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -36,30 +38,18 @@ func TestInterceptMarkupPreservesUpstreamResourcesAndPolicyOrder(t *testing.T) {
 	}
 }
 
-func TestFramePolicyRecognizesExplicitDenials(t *testing.T) {
-	parent, _ := url.Parse("https://osota.example:8443")
-	for _, test := range []struct {
-		name, csp, xfo string
-		blocked        bool
-	}{
-		{"legacy", "", "SAMEORIGIN", true},
-		{"none", "frame-ancestors 'none'; default-src 'self'", "", true},
-		{"different site", "frame-ancestors https://*.vnexpress.net https://vnexpress.net", "SAMEORIGIN", true},
-		{"explicit opt-in", "frame-ancestors https://osota.example:8443", "DENY", false},
-		{"unknown form", "frame-ancestors *.example", "", false},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			headers := http.Header{}
-			if test.csp != "" {
-				headers.Set("Content-Security-Policy", test.csp)
-			}
-			if test.xfo != "" {
-				headers.Set("X-Frame-Options", test.xfo)
-			}
-			if got := frameBlocked(headers, parent); got != test.blocked {
-				t.Fatalf("frameBlocked = %t, want %t", got, test.blocked)
-			}
-		})
+func TestPatchFrameAncestorsPreservesOtherDirectives(t *testing.T) {
+	parent := "https://127.0.0.1:8444"
+	headers := http.Header{}
+	headers.Add("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; script-src https:, img-src data:; FRAME-ANCESTORS https://example.com")
+	headers.Add("Content-Security-Policy", "object-src 'none'; frame-src https:")
+	patchFrameAncestors(headers, parent)
+	want := []string{
+		"default-src 'self'; frame-ancestors " + parent + "; script-src https:, img-src data:; frame-ancestors " + parent,
+		"object-src 'none'; frame-src https:",
+	}
+	if got := headers.Values("Content-Security-Policy"); !reflect.DeepEqual(got, want) {
+		t.Fatalf("patched CSP = %v, want %v", got, want)
 	}
 }
 
@@ -72,7 +62,7 @@ func TestHTMLFetchFragmentsAreNotInterceptedAsDocuments(t *testing.T) {
 	}
 }
 
-func TestHTMLRelayInterceptsDocumentsWithoutServingDeniedFrames(t *testing.T) {
+func TestHTMLRelayInterceptsDocumentsAndPatchesFramingByDefault(t *testing.T) {
 	parent, _ := url.Parse("https://127.0.0.1:8443")
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -82,12 +72,23 @@ func TestHTMLRelayInterceptsDocumentsWithoutServingDeniedFrames(t *testing.T) {
 		case "/other-origin":
 			http.Redirect(w, r, "https://www.example.test/article?x=1&y=2", http.StatusMovedPermanently)
 			return
+		case "/reject-iframe":
+			w.Header().Set("Content-Type", "text/html")
+			if r.Header.Get("Sec-Fetch-Dest") == "iframe" {
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = io.WriteString(w, "<p>Upstream iframe error</p>")
+				return
+			}
+			_, _ = io.WriteString(w, "<p>Top-level page</p>")
+			return
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		if r.URL.Path == "/denied" {
+		if r.URL.Path == "/denied" || r.URL.Path == "/legacy" {
 			w.Header().Set("X-Frame-Options", "DENY")
-			w.Header().Set("Content-Security-Policy", "frame-ancestors 'none'")
-			_, _ = io.WriteString(w, "<p>Private upstream body</p>")
+			if r.URL.Path == "/denied" {
+				w.Header().Set("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'")
+			}
+			_, _ = io.WriteString(w, "<p>Upstream page</p>")
 			return
 		}
 		w.Header().Set("Content-Security-Policy", "default-src 'self'; frame-ancestors "+parent.String())
@@ -103,10 +104,11 @@ func TestHTMLRelayInterceptsDocumentsWithoutServingDeniedFrames(t *testing.T) {
 		t.Fatal(err)
 	}
 	client := cert.Client()
-	get := func(address, dest string) (*http.Response, string) {
+	get := func(address, dest, site string) (*http.Response, string) {
 		t.Helper()
 		req, _ := http.NewRequest(http.MethodGet, address, nil)
 		req.Header.Set("Sec-Fetch-Dest", dest)
+		req.Header.Set("Sec-Fetch-Site", site)
 		res, err := client.Do(req)
 		if err != nil {
 			t.Fatal(err)
@@ -118,40 +120,80 @@ func TestHTMLRelayInterceptsDocumentsWithoutServingDeniedFrames(t *testing.T) {
 		}
 		return res, string(body)
 	}
-	allowed, body := get(route.URL, "iframe")
+	allowed, body := get(route.URL, "iframe", "same-site")
 	if allowed.StatusCode != http.StatusOK || !strings.Contains(body, interceptorPath) ||
 		!strings.Contains(strings.Join(allowed.Header.Values("Content-Security-Policy"), " "), "default-src 'self'") {
 		t.Fatalf("unexpected allowed page status %d, headers %v and body %s", allowed.StatusCode, allowed.Header, body)
 	}
 	origin, _ := url.Parse(allowed.Request.URL.Scheme + "://" + allowed.Request.URL.Host)
-	sameOrigin, body := get(origin.String()+"/same-origin", "iframe")
+	sameOrigin, body := get(origin.String()+"/same-origin", "iframe", "same-origin")
 	if sameOrigin.StatusCode != http.StatusOK || sameOrigin.Request.URL.Path != "/allowed" ||
 		!strings.Contains(body, "Allowed page") {
 		t.Fatalf("same-origin redirect stopped using the relay: %v %s", sameOrigin.Status, body)
 	}
-	otherOrigin, body := get(origin.String()+"/other-origin", "iframe")
+	otherOrigin, body := get(origin.String()+"/other-origin", "iframe", "same-origin")
 	if otherOrigin.StatusCode != http.StatusOK || otherOrigin.Header.Get("Location") != "" ||
-		!strings.Contains(body, `href="https://www.example.test/article?x=1&amp;y=2"`) ||
-		!strings.Contains(body, interceptorPath) {
+		!strings.Contains(body, `>Continue to www.example.test</button>`) || !strings.Contains(body, interceptorPath) {
 		t.Fatalf("cross-origin redirect left the iframe relay: %v %s", otherOrigin.Header, body)
 	}
+	ticket := frameHandoffTicket(t, body)
+	if _, ok := relays.ResolveFrameNavigation(origin.String(), ticket, false); ok {
+		t.Fatal("cross-site navigation did not require a click")
+	}
+	if nav, ok := relays.ResolveFrameNavigation(origin.String(), ticket, true); !ok || nav.Interactive ||
+		nav.Address != "https://www.example.test/article?x=1&y=2" {
+		t.Fatalf("unexpected redirect handoff: %+v, accepted %t", nav, ok)
+	}
+	blocked, body := get(origin.String()+"/reject-iframe", "iframe", "same-site")
+	if blocked.StatusCode != http.StatusBadRequest || !strings.Contains(body, ">Open in server-rendered view</button>") ||
+		!strings.Contains(strings.Join(blocked.Header.Values("Content-Security-Policy"), ";"), "frame-ancestors "+parent.String()) {
+		t.Fatalf("iframe rejection did not offer a fallback: %s %s", blocked.Status, body)
+	}
+	ticket = frameHandoffTicket(t, body)
+	if _, ok := relays.ResolveFrameNavigation(origin.String(), ticket, false); ok {
+		t.Fatal("renderer fallback did not require a click")
+	}
+	if nav, ok := relays.ResolveFrameNavigation(origin.String(), ticket, true); !ok || !nav.Interactive ||
+		nav.Address != upstream.URL+"/reject-iframe" {
+		t.Fatalf("unexpected fallback handoff: %+v, accepted %t", nav, ok)
+	}
+	unframed, body := get(origin.String()+"/reject-iframe", "document", "none")
+	if unframed.StatusCode != http.StatusOK || !strings.Contains(body, "Top-level page") {
+		t.Fatalf("top-level page was affected by fallback: %s %s", unframed.Status, body)
+	}
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	topRedirect, _ := get(origin.String()+"/other-origin", "document")
+	topRedirect, _ := get(origin.String()+"/other-origin", "document", "none")
 	if topRedirect.StatusCode != http.StatusMovedPermanently ||
 		topRedirect.Header.Get("Location") != "https://www.example.test/article?x=1&y=2" {
 		t.Fatalf("top-level redirect changed: %d %v", topRedirect.StatusCode, topRedirect.Header)
 	}
-	denied, body := get(origin.String()+"/denied", "iframe")
-	if denied.StatusCode != http.StatusForbidden || !strings.Contains(body, "This site blocks embedding") ||
-		strings.Contains(body, "Private upstream body") {
-		t.Fatalf("framing denial was not isolated: %d %s", denied.StatusCode, body)
+	for _, test := range []struct{ path, site, wantCSP string }{
+		{"/denied", "same-origin", "default-src 'self'; frame-ancestors " + parent.String()},
+		{"/legacy", "same-site", "frame-ancestors " + parent.String()},
+	} {
+		framed, body := get(origin.String()+test.path, "iframe", test.site)
+		if framed.StatusCode != http.StatusOK || len(framed.Header.Values("X-Frame-Options")) != 0 ||
+			!strings.Contains(strings.Join(framed.Header.Values("Content-Security-Policy"), "\n"), test.wantCSP) ||
+			!strings.Contains(body, "Upstream page") || !strings.Contains(body, interceptorPath) {
+			t.Fatalf("%s: unexpected iframe status %d, headers %v and body %s", test.path, framed.StatusCode, framed.Header, body)
+		}
 	}
-	top, body := get(origin.String()+"/denied", "document")
-	if top.Header.Get("X-Frame-Options") != "DENY" || !strings.Contains(body, "Private upstream body") {
+	top, body := get(origin.String()+"/denied", "document", "none")
+	if top.Header.Get("X-Frame-Options") != "DENY" || !strings.Contains(body, "Upstream page") ||
+		!strings.Contains(strings.Join(top.Header.Values("Content-Security-Policy"), "\n"), "frame-ancestors 'none'") {
 		t.Fatalf("top-level navigation lost the site's framing policy or content: %v %s", top.Header, body)
 	}
-	script, body := get(origin.String()+interceptorPath, "script")
+	script, body := get(origin.String()+interceptorPath, "script", "same-origin")
 	if script.Header.Get("Content-Type") != "text/javascript; charset=utf-8" || !strings.Contains(body, "XMLHttpRequest.prototype.open") {
 		t.Fatalf("interceptor from the isolated relay is missing: %v", script.Header)
 	}
+}
+
+func frameHandoffTicket(t *testing.T, markup string) string {
+	t.Helper()
+	match := regexp.MustCompile(`data-navigation="([A-Za-z0-9_-]+)"`).FindStringSubmatch(markup)
+	if len(match) != 2 {
+		t.Fatalf("handoff ticket missing from %s", markup)
+	}
+	return match[1]
 }

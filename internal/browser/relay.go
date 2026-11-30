@@ -33,29 +33,29 @@ type Route struct {
 }
 
 type relay struct {
-	server       *http.Server
-	transport    *http.Transport
-	origin       string
-	upstream     string
-	port         uint16
-	lastUsed     time.Time
-	start        string
-	started      bool
-	parent       *relay
-	dependencies map[string]string
+	server        *http.Server
+	transport     *http.Transport
+	origin        string
+	upstream      string
+	port          uint16
+	lastUsed      time.Time
+	start         string
+	started       bool
+	navigationKey string
+	parent        *relay
+	dependencies  map[string]string
 }
 
 type Relays struct {
-	bind           netip.AddrPort
-	origin         *url.URL
-	tls            *tls.Config
-	authorise      func(*http.Request, string) bool
-	resolve        func(context.Context, string) ([]netip.Addr, error)
-	mu             sync.Mutex
-	routes         map[string]*relay
-	frameOverrides map[string]bool
-	dependencies   map[string][]*url.URL
-	closed         bool
+	bind         netip.AddrPort
+	origin       *url.URL
+	tls          *tls.Config
+	authorise    func(*http.Request, string) bool
+	resolve      func(context.Context, string) ([]netip.Addr, error)
+	mu           sync.Mutex
+	routes       map[string]*relay
+	dependencies map[string][]*url.URL
+	closed       bool
 }
 
 func NewRelays(bind netip.AddrPort, origin *url.URL, config *tls.Config, authorise func(*http.Request, string) bool) *Relays {
@@ -158,6 +158,7 @@ func (m *Relays) listen(target *url.URL, intercept bool, parent *relay) (*relay,
 	host := net.JoinHostPort(m.origin.Hostname(), strconv.Itoa(int(port)))
 	route := &relay{origin: "https://" + host, upstream: upstreamOrigin(target), port: port, start: hex.EncodeToString(nonce[:]), parent: parent}
 	if intercept {
+		route.navigationKey = rand.Text()
 		route.dependencies = make(map[string]string)
 		var added []string
 		for _, target := range m.dependencies[frameOriginKey(target)] {
@@ -265,7 +266,6 @@ func (m *Relays) proxy(route *relay, target *url.URL, intercept bool) *httputil.
 	transport.DialContext = m.dial
 	transport.ResponseHeaderTimeout = 15 * time.Second
 	route.transport = transport
-	overrideFrame := m.frameOverrides[frameOriginKey(target)]
 	return &httputil.ReverseProxy{
 		Transport: transport,
 		Rewrite: func(r *httputil.ProxyRequest) {
@@ -302,12 +302,15 @@ func (m *Relays) proxy(route *relay, target *url.URL, intercept bool) *httputil.
 				if frameOriginKey(location) == frameOriginKey(target) {
 					r.Header.Set("Location", route.origin+requestPath(location))
 				} else if intercept && r.Request.Header.Get("Sec-Fetch-Dest") == "iframe" &&
-					interceptFrameRedirect(r, route.origin, m.origin, target, location) {
+					route.interceptFrameRedirect(r, m.origin.String(), target, location) {
 					return nil
 				}
 			}
 			if intercept {
-				return interceptHTMLResponse(r, route.origin, m.origin, target, overrideFrame, route.dependencies)
+				if r.Request.Header.Get("Sec-Fetch-Dest") == "iframe" && route.offerFrameFallback(r, m.origin.String()) {
+					return nil
+				}
+				return interceptHTMLResponse(r, route.origin, m.origin, target, route.dependencies)
 			}
 			return nil
 		},

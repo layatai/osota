@@ -35,6 +35,22 @@ func registerBrowser(mux *http.ServeMux, relays *browser.Relays, wt *webtranspor
 		}
 		http.Error(w, err.Error(), http.StatusBadRequest)
 	})
+	mux.HandleFunc("POST /api/browser/handoff", func(w http.ResponseWriter, r *http.Request) {
+		var input struct {
+			Source    string `json:"source"`
+			Ticket    string `json:"ticket"`
+			Activated bool   `json:"activated"`
+		}
+		if !decode(w, r, &input) {
+			return
+		}
+		navigation, ok := relays.ResolveFrameNavigation(input.Source, input.Ticket, input.Activated)
+		if !ok {
+			http.Error(w, "Invalid or expired Browser handoff", http.StatusBadRequest)
+			return
+		}
+		reply(w, navigation, nil)
+	})
 	mux.HandleFunc("CONNECT /browser-render", serveBrowserRenderer(wt))
 }
 

@@ -1,5 +1,12 @@
 (() => {
   const data = document.currentScript.dataset;
+  if (data.navigation) {
+    const handoff = () => parent.postMessage({ type: "osota-html-handoff", ticket: data.navigation }, data.parent);
+    const button = document.querySelector("button");
+    if (button) button.addEventListener("click", handoff);
+    else handoff();
+    return;
+  }
   const upstream = new URL(data.upstream).origin;
   const routes = new Map(Object.entries(JSON.parse(data.dependencies || "{}") || {})
     .map(([origin, relayOrigin]) => [new URL(origin).origin, relayOrigin]));

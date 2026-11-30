@@ -33,6 +33,31 @@ func TestAddress(t *testing.T) {
 	}
 }
 
+func TestExactOrigin(t *testing.T) {
+	for input, want := range map[string]string{
+		"https://example.net:443":       "https://example.net:443",
+		"https://EXAMPLE.NET":           "https://example.net:443",
+		"https://sub.example.net":       "https://sub.example.net:443",
+		"https://example.net.evil.test": "https://example.net.evil.test:443",
+		"https://example.net:8443":      "https://example.net:8443",
+		"http://example.net":            "http://example.net:80",
+		"http://localhost:3000":         "http://localhost:3000",
+	} {
+		origin, err := exactOrigin(input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := frameOriginKey(origin); got != want {
+			t.Errorf("origin key for %q = %q, want %q", input, got, want)
+		}
+	}
+	for _, input := range []string{"*", "https://*.example.net", "https://example.net/foo", "https://user@example.net", "https://example.net:70000"} {
+		if _, err := exactOrigin(input); err == nil {
+			t.Errorf("exactOrigin(%q) unexpectedly accepted", input)
+		}
+	}
+}
+
 func TestRelayIsolatesOriginAndPreservesSitePolicy(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Host != desiredHost(r.Host) {
