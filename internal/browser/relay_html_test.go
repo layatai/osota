@@ -75,6 +75,14 @@ func TestHTMLFetchFragmentsAreNotInterceptedAsDocuments(t *testing.T) {
 func TestHTMLRelayInterceptsDocumentsWithoutServingDeniedFrames(t *testing.T) {
 	parent, _ := url.Parse("https://127.0.0.1:8443")
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/same-origin":
+			http.Redirect(w, r, "/allowed", http.StatusFound)
+			return
+		case "/other-origin":
+			http.Redirect(w, r, "https://www.example.test/article?x=1&y=2", http.StatusMovedPermanently)
+			return
+		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		if r.URL.Path == "/denied" {
 			w.Header().Set("X-Frame-Options", "DENY")
@@ -116,6 +124,23 @@ func TestHTMLRelayInterceptsDocumentsWithoutServingDeniedFrames(t *testing.T) {
 		t.Fatalf("unexpected allowed page status %d, headers %v and body %s", allowed.StatusCode, allowed.Header, body)
 	}
 	origin, _ := url.Parse(allowed.Request.URL.Scheme + "://" + allowed.Request.URL.Host)
+	sameOrigin, body := get(origin.String()+"/same-origin", "iframe")
+	if sameOrigin.StatusCode != http.StatusOK || sameOrigin.Request.URL.Path != "/allowed" ||
+		!strings.Contains(body, "Allowed page") {
+		t.Fatalf("same-origin redirect stopped using the relay: %v %s", sameOrigin.Status, body)
+	}
+	otherOrigin, body := get(origin.String()+"/other-origin", "iframe")
+	if otherOrigin.StatusCode != http.StatusOK || otherOrigin.Header.Get("Location") != "" ||
+		!strings.Contains(body, `href="https://www.example.test/article?x=1&amp;y=2"`) ||
+		!strings.Contains(body, interceptorPath) {
+		t.Fatalf("cross-origin redirect left the iframe relay: %v %s", otherOrigin.Header, body)
+	}
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	topRedirect, _ := get(origin.String()+"/other-origin", "document")
+	if topRedirect.StatusCode != http.StatusMovedPermanently ||
+		topRedirect.Header.Get("Location") != "https://www.example.test/article?x=1&y=2" {
+		t.Fatalf("top-level redirect changed: %d %v", topRedirect.StatusCode, topRedirect.Header)
+	}
 	denied, body := get(origin.String()+"/denied", "iframe")
 	if denied.StatusCode != http.StatusForbidden || !strings.Contains(body, "This site blocks embedding") ||
 		strings.Contains(body, "Private upstream body") {

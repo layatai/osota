@@ -298,10 +298,13 @@ func (m *Relays) proxy(route *relay, target *url.URL, intercept bool) *httputil.
 					r.Header.Set("Access-Control-Allow-Origin", route.parent.origin)
 				}
 			}
-			if location, err := r.Location(); err == nil &&
-				location.Scheme == target.Scheme && strings.EqualFold(location.Hostname(), target.Hostname()) &&
-				originPort(location) == originPort(target) {
-				r.Header.Set("Location", route.origin+requestPath(location))
+			if location, err := r.Location(); err == nil {
+				if frameOriginKey(location) == frameOriginKey(target) {
+					r.Header.Set("Location", route.origin+requestPath(location))
+				} else if intercept && r.Request.Header.Get("Sec-Fetch-Dest") == "iframe" &&
+					interceptFrameRedirect(r, route.origin, m.origin, target, location) {
+					return nil
+				}
 			}
 			if intercept {
 				return interceptHTMLResponse(r, route.origin, m.origin, target, overrideFrame, route.dependencies)

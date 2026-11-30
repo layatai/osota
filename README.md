@@ -52,7 +52,7 @@ For a site you explicitly want to frame, set `OSOTA_HTML_FRAME_OVERRIDES` to a c
 
 Set `OSOTA_HTML_PROXY_DEPENDENCIES` to route approved API and asset origins through the server in **HTML** mode. For example, `{"http://localhost:3000":["http://localhost:8080","https://assets.example.com"]}` associates the site on port 3000 with its API and assets. Each dependency gets a separate relay origin. The proxy translates the browser origin back to the original app origin for CORS and honors the upstream's response. HTML mode restricts connections and subresource loads to those relays. It rewrites common HTML asset URLs and Fetch, XMLHttpRequest, WebSocket, EventSource, and beacon URLs for those origins.
 
-HTML links to the current site use its relay, including links that ask for a new tab. Osota asks before opening a link to another origin through the server. Nested frames use the current site's relay, and the destination's embedding policy applies.
+HTML links to the current site use its relay, including links that ask for a new tab. Osota asks before opening a link or following a redirect to another origin through the server. Nested frames use the current site's relay, and the destination's embedding policy applies.
 
 **Settings → Network** shows the server's hostname, addresses, nameservers, and DNS search domains. It also shows per-interface DNS where systemd-resolved reports it.
 

@@ -30,6 +30,29 @@ func isDocumentRequest(r *http.Request) bool {
 	return strings.Contains(strings.ToLower(r.Header.Get("Accept")), "text/html")
 }
 
+func interceptFrameRedirect(response *http.Response, relayOrigin string, parent, upstream, destination *url.URL) bool {
+	switch response.StatusCode {
+	case http.StatusMovedPermanently, http.StatusFound, http.StatusSeeOther, http.StatusTemporaryRedirect, http.StatusPermanentRedirect:
+	default:
+		return false
+	}
+	_ = response.Body.Close()
+	body := `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Website redirect</title><main><h1>This site redirects to another address</h1>`
+	if (destination.Scheme == "http" || destination.Scheme == "https") && destination.Hostname() != "" && destination.User == nil {
+		body += `<p><a href="` + html.EscapeString(destination.String()) + `">Continue to ` +
+			html.EscapeString(destination.Host) + `</a></p>`
+	}
+	body += `</main>`
+	response.Header = http.Header{
+		"Content-Type":            {"text/html; charset=utf-8"},
+		"Content-Security-Policy": {"default-src 'none'; script-src 'self'"},
+	}
+	response.StatusCode, response.Status = http.StatusOK, "200 OK"
+	setHTMLBody(response, interceptMarkup([]byte(body), relayOrigin, parent.String(), upstream, nil))
+	return true
+}
+
 func interceptHTMLResponse(response *http.Response, relayOrigin string, parent, upstream *url.URL, overrideFrame bool, dependencies map[string]string) error {
 	request := response.Request
 	if request == nil || request.Method == http.MethodHead ||
