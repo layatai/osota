@@ -546,3 +546,60 @@ button:focus-visible, summary:focus-visible {
 .context-menu button:disabled { color: var(--muted); cursor: default; background: transparent; }
 .context-menu button.context-menu-danger { color: #873e33; }
 .context-menu-divider { margin: 4px; border-top: 1px solid var(--line); }
+
+.menubar-status { display: flex; align-items: center; gap: var(--space-2); }
+.menubar-icon {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  cursor: pointer;
+}
+.menubar-icon:hover { background: #f4f5e721; }
+
+.launcher {
+  width: min(560px, calc(100vw - 32px));
+  margin: 18vh auto auto;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid #fbffed9c;
+  border-radius: var(--radius-lg);
+  color: var(--ink);
+  background: #f8f6efeb;
+  box-shadow: 0 24px 60px #09171180, 0 2px 8px #101a1659;
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+}
+.launcher::backdrop { background: #0d17141f; }
+.launcher-input {
+  display: block;
+  width: 100%;
+  height: 48px;
+  padding: 0 var(--space-4);
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  outline: none;
+  color: var(--ink);
+  background: transparent;
+  font-size: var(--text-xl);
+}
+.launcher-input::-webkit-search-cancel-button { display: none; }
+.launcher-results { max-height: 320px; margin: 0; padding: var(--space-1); overflow: auto; list-style: none; }
+.launcher-option {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: 36px;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-sm);
+  cursor: default;
+}
+.launcher-option .app-icon { --size: 24px; box-shadow: inset 0 1px 1px #ffffff54; }
+.launcher-option[aria-selected="true"] { color: #fff; background: var(--accent); }
+.launcher-hint { margin-inline-start: auto; color: var(--muted); font-size: var(--text-xs); }
+.launcher-option[aria-selected="true"] .launcher-hint { color: #e3efe6; }
+.launcher-empty { padding: var(--space-3) var(--space-2); color: var(--muted); }
