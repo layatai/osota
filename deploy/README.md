@@ -53,3 +53,10 @@ The Chrome check types sample keystrokes and two probe commands into the shared 
 - Resolved the requested home folder to `/home/tai`. Applied the `Home` location with Ansible in `~/.local/state/osota/data/app/folders.json` as mode `0600`.
 - Published and installed Osota v0.2.0 from commit `9fc032a`. Verified the release binary and preserved the existing Workspace and Notes directories. The Terminal container continues to mount the Osota workspace and relay socket.
 - Created a temporary file directly in the host’s home, then opened, saved, and reopened it in Chrome over Tailscale. Verified the change on the original host file and removed the test file through Files. Verified HTTP/3 and an HTTP 403 response when Home requested Osota’s private data directory.
+
+## Files transfers and context menus on 2026-11-30
+
+- Published and installed Osota v0.3.0 from `f4080d7`. Verified the running binary against the Linux amd64 release and the workspace image `sha256:d6802490e207d3852072ae4423030aadca51bc7257ceb3d67b78b247bacdb365`. The existing Home configuration, workspace directory, and Notes directory were preserved.
+- In Chrome over Tailscale, verified rename, copy, and move for both files and folders across Home and Workspace. Verified right-click and keyboard context menus in Files, on the desktop, on window titles, and in the dock.
+- The first browser run canceled a pending copy at the locator deadline. The successful run waited for the HTTP/3 transfer response before checking the rows, then verified file contents and paths directly on dellom. The run removed both temporary test folders.
+- Confirmed both services active with zero restarts after the upgrade.
