@@ -74,3 +74,9 @@ The Chrome check types sample keystrokes and two probe commands into the shared 
 - Built the frontend from the clean `origin/main` archive at `10354f473fcb7ed5f882c73b36fb977d1a64ff54`. Bun type-checking, build, and all six tests passed. The changes since v0.4.0 are frontend-only.
 - Deployed `main-10354f4` with Ansible. Verified the frontend bundle SHA-256 `32137f6ecff3852a76b4ffe901b28a037778dd14ea0b33cc85a2161b48c8468c` and the served entry point SHA-256 `d32e17de660079d58a1793d7316a6c561105e80b3dc9100f1f4419ac8d105819`. Reused the verified backend and restarted the desktop service. The host Terminal service kept PID 1525394. The v0.4.0 release remains available for rollback.
 - In Chrome over Tailscale, opened Calendar and navigated months, opened Calculator through the launcher and verified 2 + 2, read Home through Files over HTTP/3, and confirmed Terminal connected over QUIC.
+
+## Settings and project skills deployment on 2026-11-30
+
+- Verified the combined tree of Settings PR #6 and project skills PR #7 in an isolated checkout. Go race tests, type-checking, all six frontend tests, and the frontend build passed. The mock server served the desktop and both file locations.
+- Merged #6 and #7 into GitHub main. The resulting commit `2ec83de0c8499497bc6165c23de8711d8a2d8a80` matched the tested tree. Deployed with Ansible, reused the verified backend, and restarted the desktop service. The Terminal service kept PID 1525394.
+- Verified Settings launches, reports the browser connection, and applies and retains a wallpaper change across reload in the test profile. Verified Calendar, Files → Home over HTTP/3, and Terminal over QUIC in Chrome through Tailscale.
