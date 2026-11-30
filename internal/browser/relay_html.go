@@ -71,7 +71,7 @@ func interceptHTMLResponse(response *http.Response, relayOrigin string, parent, 
 	if len(dependencies) != 0 {
 		rewriteDependencyCSP(response.Header, dependencies)
 	}
-	setHTMLBody(response, interceptMarkup(raw, relayOrigin, upstream, dependencies))
+	setHTMLBody(response, interceptMarkup(raw, relayOrigin, parent.String(), upstream, dependencies))
 	return nil
 }
 
@@ -145,7 +145,7 @@ func couldFrame(source string, parent *url.URL) bool {
 
 var srcsetURLs = regexp.MustCompile(`(^|,\s*)((?:https?:)?//[^\s,]+)`)
 
-func interceptMarkup(source []byte, relayOrigin string, upstream *url.URL, dependencies map[string]string) []byte {
+func interceptMarkup(source []byte, relayOrigin, parent string, upstream *url.URL, dependencies map[string]string) []byte {
 	z := html.NewTokenizer(bytes.NewReader(source))
 	z.SetMaxBuf(maxRelayHTML)
 	var body bytes.Buffer
@@ -172,12 +172,16 @@ func interceptMarkup(source []byte, relayOrigin string, upstream *url.URL, depen
 			if inHead && (token.Data == "html" || token.Data == "head") {
 				insertion = body.Len() + len(raw)
 			}
-			for i := range token.Attr {
-				attr := &token.Attr[i]
+			metaPolicy := false
+			for _, attr := range token.Attr {
 				if token.Data == "meta" && inHead && attr.Key == "http-equiv" &&
 					strings.EqualFold(strings.TrimSpace(attr.Val), "Content-Security-Policy") {
-					insertion = body.Len() + len(raw)
+					metaPolicy = true
+					break
 				}
+			}
+			for i := range token.Attr {
+				attr := &token.Attr[i]
 				mapped := attr.Val
 				targets := dependencies
 				switch token.Data {
@@ -185,14 +189,20 @@ func interceptMarkup(source []byte, relayOrigin string, upstream *url.URL, depen
 					targets = nil
 				}
 				switch attr.Key {
-				case "src", "href", "action", "formaction", "poster":
+				case "src", "href", "action", "formaction", "poster", "data-src":
 					mapped = relayAttribute(attr.Val, relayOrigin, upstream, targets)
-				case "srcset":
+				case "srcset", "data-srcset":
 					if !strings.Contains(strings.ToLower(attr.Val), "data:") {
 						mapped = srcsetURLs.ReplaceAllStringFunc(attr.Val, func(match string) string {
 							fields := srcsetURLs.FindStringSubmatch(match)
 							return fields[1] + relayAttribute(fields[2], relayOrigin, upstream, targets)
 						})
+					}
+				case "content":
+					if metaPolicy && len(dependencies) != 0 {
+						policy := http.Header{"Content-Security-Policy": {attr.Val}}
+						rewriteDependencyCSP(policy, dependencies)
+						mapped = policy.Get("Content-Security-Policy")
 					}
 				}
 				if mapped != attr.Val {
@@ -201,6 +211,9 @@ func interceptMarkup(source []byte, relayOrigin string, upstream *url.URL, depen
 			}
 			if changed {
 				raw = token.String()
+			}
+			if metaPolicy {
+				insertion = body.Len() + len(raw)
 			}
 		} else if kind == html.EndTagToken {
 			if name, _ := z.TagName(); string(name) == "head" {
@@ -211,7 +224,8 @@ func interceptMarkup(source []byte, relayOrigin string, upstream *url.URL, depen
 	}
 	targets, _ := json.Marshal(dependencies)
 	script := `<script src="` + html.EscapeString(relayOrigin+interceptorPath) + `" data-upstream="` +
-		html.EscapeString(upstream.String()) + `" data-dependencies="` + html.EscapeString(string(targets)) + `"></script>`
+		html.EscapeString(upstream.String()) + `" data-parent="` + html.EscapeString(parent) +
+		`" data-dependencies="` + html.EscapeString(string(targets)) + `"></script>`
 	var output bytes.Buffer
 	output.Grow(body.Len() + len(script))
 	output.Write(body.Bytes()[:insertion])

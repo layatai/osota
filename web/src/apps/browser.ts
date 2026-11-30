@@ -142,6 +142,28 @@ export function mount(host: HTMLElement): AppInstance {
     index.value = history.length - 1;
   }
 
+  function receiveFrameNavigation(event: MessageEvent) {
+    const route = activeRoute.value;
+    if (!htmlIframe.value || rendering.value || !route || iframe.hidden ||
+        event.source !== iframe.contentWindow || event.origin !== new URL(route.url).origin ||
+        typeof event.data?.url !== "string" || !URL.canParse(event.data.url)) return;
+    const url = new URL(event.data.url);
+    if (event.data.type === "osota-html-location" && url.origin === event.origin) {
+      const upstream = new URL(route.address);
+      upstream.pathname = url.pathname;
+      upstream.search = url.search;
+      upstream.hash = url.hash;
+      activeRoute.value = { address: upstream.href, url: url.href };
+      if (upstream.href !== route.address) address.value = upstream.href;
+      remember(upstream.href);
+    } else if (event.data.type === "osota-html-link" && navigator.userActivation.isActive &&
+        (url.protocol === "http:" || url.protocol === "https:") && !url.username && !url.password &&
+        window.confirm(`Open this link through the Osota server?\n\n${url.href}`)) {
+      void navigate(url.href);
+    }
+  }
+  window.addEventListener("message", receiveFrameNavigation);
+
   function step(offset: number) {
     const next = index.value + offset;
     const destination = history[next];
@@ -437,6 +459,7 @@ export function mount(host: HTMLElement): AppInstance {
     dispose() {
       disposed = true;
       navigation?.abort();
+      window.removeEventListener("message", receiveFrameNavigation);
       stopRenderer();
       observer.disconnect();
       window.clearTimeout(resizeTimer);

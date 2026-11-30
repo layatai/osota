@@ -33,7 +33,8 @@ func TestDependencyProxyPreservesCORSAndOriginBoundaries(t *testing.T) {
 	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Content-Security-Policy", "script-src 'self'; connect-src "+api.URL+"; img-src "+api.URL)
-		_, _ = io.WriteString(w, `<img src="`+api.URL+`/image"><a href="`+api.URL+`/docs">API docs</a>`+
+		_, _ = io.WriteString(w, `<meta content="img-src `+api.URL+`" http-equiv="Content-Security-Policy">`+
+			`<img src="`+api.URL+`/image" data-src="`+api.URL+`/lazy"><a href="`+api.URL+`/docs">API docs</a>`+
 			`<img src="https://unconfigured.example/pixel">`)
 	}))
 	defer site.Close()
@@ -90,6 +91,16 @@ func TestDependencyProxyPreservesCORSAndOriginBoundaries(t *testing.T) {
 	if !strings.Contains(body, api.URL+"/docs") || !strings.Contains(body, "https://unconfigured.example/pixel") ||
 		!strings.Contains(strings.Join(res.Header.Values("Content-Security-Policy"), " "), "connect-src "+dependency) {
 		t.Fatalf("unexpected document rewriting: %v %s", res.Header, body)
+	}
+	if !strings.Contains(body, `content="img-src `+dependency+`"`) ||
+		!strings.Contains(body, `data-src="`+dependency+`/lazy"`) {
+		t.Fatalf("approved origin missing from the inline policy or lazy image: %s", body)
+	}
+	wantPolicy := "worker-src 'none'; frame-ancestors 'self' " + parent.String() +
+		"; frame-src 'self'; object-src 'none'; connect-src " + relayConnections(appRelay, map[string]string{"api": dependency})
+	if res.Header.Get("Content-Security-Policy") != wantPolicy ||
+		!strings.Contains(wantPolicy, strings.Replace(dependency, "https:", "wss:", 1)) {
+		t.Fatalf("missing relay-only connection policy: %v", res.Header.Values("Content-Security-Policy"))
 	}
 
 	preflight, _ := get(http.MethodOptions, dependency+"/api", appRelay, "empty")

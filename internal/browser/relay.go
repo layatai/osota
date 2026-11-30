@@ -13,6 +13,7 @@ import (
 	"net/http/httputil"
 	"net/netip"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -177,6 +178,13 @@ func (m *Relays) listen(target *url.URL, intercept bool, parent *relay) (*relay,
 		}
 	}
 	proxy := m.proxy(route, &url.URL{Scheme: target.Scheme, Host: target.Host}, intercept)
+	policy := "worker-src 'none'; frame-ancestors 'self' " + m.origin.String()
+	if intercept {
+		policy += "; frame-src 'self'; object-src 'none'; connect-src " + relayConnections(route.origin, route.dependencies)
+	}
+	if parent != nil {
+		policy = "frame-ancestors 'none'; sandbox"
+	}
 	route.server = &http.Server{
 		TLSConfig: m.tls.Clone(), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: time.Minute, MaxHeaderBytes: 32 * 1024,
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -197,10 +205,7 @@ func (m *Relays) listen(target *url.URL, intercept bool, parent *relay) (*relay,
 			}
 			w.Header().Set("Cache-Control", "no-store")
 			w.Header().Set("Referrer-Policy", "no-referrer")
-			w.Header().Set("Content-Security-Policy", "worker-src 'none'; frame-ancestors 'self' "+m.origin.String())
-			if route.parent != nil {
-				w.Header().Set("Content-Security-Policy", "frame-ancestors 'none'; sandbox")
-			}
+			w.Header().Set("Content-Security-Policy", policy)
 			m.mu.Lock()
 			root := route.root()
 			root.lastUsed = time.Now()
@@ -236,6 +241,15 @@ func (m *Relays) listen(target *url.URL, intercept bool, parent *relay) (*relay,
 	}
 	go func() { _ = route.server.ServeTLS(listener, "", "") }()
 	return route, nil
+}
+
+func relayConnections(origin string, dependencies map[string]string) string {
+	sources := []string{origin, "wss" + strings.TrimPrefix(origin, "https")}
+	for _, dependency := range dependencies {
+		sources = append(sources, dependency, "wss"+strings.TrimPrefix(dependency, "https"))
+	}
+	sort.Strings(sources)
+	return strings.Join(sources, " ")
 }
 
 func (m *Relays) proxy(route *relay, target *url.URL, intercept bool) *httputil.ReverseProxy {

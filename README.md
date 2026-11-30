@@ -50,7 +50,9 @@ Choose **HTML** to frame the original page on a separate relay origin. Osota rew
 
 For a site you explicitly want to frame, set `OSOTA_HTML_FRAME_OVERRIDES` to a comma-separated list of exact upstream origins, such as `https://vnexpress.net`. For those origins in HTML mode, the relay sets `frame-ancestors` to the Osota desktop origin and preserves the other CSP directives. Wildcards are unsupported.
 
-Set `OSOTA_HTML_PROXY_DEPENDENCIES` to route approved API and asset origins through the server in **HTML** mode. For example, `{"http://localhost:3000":["http://localhost:8080","https://assets.example.com"]}` associates the site on port 3000 with its API and assets. Each dependency gets a separate relay origin. The proxy translates the browser origin back to the original app origin for CORS and honors the upstream's response. Dependencies serve requests from the app and assets within its page. Navigate to a dependency directly in Browser when you want to open its documents.
+Set `OSOTA_HTML_PROXY_DEPENDENCIES` to route approved API and asset origins through the server in **HTML** mode. For example, `{"http://localhost:3000":["http://localhost:8080","https://assets.example.com"]}` associates the site on port 3000 with its API and assets. Each dependency gets a separate relay origin. The proxy translates the browser origin back to the original app origin for CORS and honors the upstream's response. HTML mode restricts script connections to the site relay and its configured dependencies. It rewrites Fetch, XMLHttpRequest, WebSocket, EventSource, and beacon URLs for those origins. Other kinds of subresources can still load directly in Chrome.
+
+HTML links to the current site use its relay, including links that ask for a new tab. Osota asks before opening a link to another origin through the server. Nested frames use the current site's relay, and the destination's embedding policy applies.
 
 **Settings → Network** shows the server's hostname, addresses, nameservers, and DNS search domains. It also shows per-interface DNS where systemd-resolved reports it.
 

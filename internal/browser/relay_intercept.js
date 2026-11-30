@@ -21,6 +21,28 @@
     return input;
   }
 
+  if (window.parent !== window) {
+    const reportLocation = () => parent.postMessage({ type: "osota-html-location", url: location.href }, data.parent);
+    reportLocation();
+    addEventListener("hashchange", reportLocation);
+    addEventListener("click", event => {
+      if (!event.isTrusted || event.defaultPrevented || event.button !== 0 || event.altKey ||
+          event.ctrlKey || event.metaKey || event.shiftKey) return;
+      const link = event.composedPath().find(node => node instanceof HTMLAnchorElement && node.hasAttribute("href"));
+      if (!link || link.hasAttribute("download") || !URL.canParse(link.href)) return;
+      const url = new URL(link.href);
+      if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) return;
+      const target = link.target || document.querySelector("base[target]")?.target;
+      if (url.origin === location.origin && (!target || target.toLowerCase() === "_self")) return;
+      event.preventDefault();
+      if (url.origin === location.origin || url.origin === upstream) {
+        location.assign(relay(url.href));
+      } else {
+        parent.postMessage({ type: "osota-html-link", url: url.href }, data.parent);
+      }
+    });
+  }
+
   const fetch = window.fetch;
   window.fetch = function(input, init) {
     if (input instanceof Request) {
@@ -40,5 +62,9 @@
   };
   window.EventSource = class extends window.EventSource {
     constructor(url, options) { super(relay(url), options); }
+  };
+  const sendBeacon = navigator.sendBeacon;
+  navigator.sendBeacon = function(url, body) {
+    return sendBeacon.call(this, relay(url), body);
   };
 })();
