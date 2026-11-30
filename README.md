@@ -44,6 +44,8 @@ The relay stores HTTP cookies on the server, keeps them separate by upstream sit
 
 **Reader** sends a sanitized HTML snapshot from Chromium for Chrome to display as selectable text. It preserves headings, lists, tables, and code. The snapshot blocks scripts, forms, and external resources. Choose **Refresh snapshot** to capture the current page again, or **Interactive** to resume the same Chromium tab. The renderer handles input while sending JPEGs over QUIC and keeps only the latest pending frame.
 
+Choose **HTML** for an app that works with basic links, buttons, and forms. Osota renders those controls directly in its Browser window. Chromium keeps the site's scripts, cookies, and network requests on the Linux server, and Osota forwards your actions to that tab. Switch to **Interactive** for the same session when you need the site's full layout, media, canvas, or nested frames.
+
 **Settings → Network** shows the server's hostname, addresses, nameservers, and DNS search domains. It also shows per-interface DNS where systemd-resolved reports it.
 
 ## Build

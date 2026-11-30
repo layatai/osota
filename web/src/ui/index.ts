@@ -566,6 +566,7 @@ const symbols: Record<string, string> = {
   "arrow.up.right": "M4 12 12 4M6 4h6v6",
   "rectangle": "M2.5 3.5h11v9h-11z",
   "desktopcomputer": "M2.5 3h11v7.5h-11zM8 10.5V13m-3 0h6",
+  "chevron.left.forwardslash.chevron.right": "M5 5 2 8l3 3m6-6 3 3-3 3m-2-8L7 13",
   plus: "M8 3v10M3 8h10",
   trash: "M3 4.5h10M6 4.5V3h4v1.5M4.5 4.5l.7 9h5.6l.7-9",
   "square.and.arrow.down": "M8 2v8M5 7l3 3 3-3M3 10v3.5h10V10",

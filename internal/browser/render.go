@@ -23,6 +23,7 @@ type renderInput struct {
 	Type                            string
 	RequestID                       int
 	Version                         uint32
+	Action                          htmlAction
 	Address, Event, Key, Code, Text string
 	Button                          input.MouseButton
 	X, Y, DeltaX, DeltaY            float64
@@ -31,13 +32,14 @@ type renderInput struct {
 }
 
 type renderOutput struct {
-	Type      string  `json:"type"`
-	RequestID int     `json:"requestID,omitempty"`
-	Version   uint32  `json:"version,omitempty"`
-	Text      string  `json:"text,omitempty"`
-	Data      []byte  `json:"data,omitempty"`
-	Width     float64 `json:"width,omitempty"`
-	Height    float64 `json:"height,omitempty"`
+	Type      string          `json:"type"`
+	RequestID int             `json:"requestID,omitempty"`
+	Version   uint32          `json:"version,omitempty"`
+	Text      string          `json:"text,omitempty"`
+	Data      []byte          `json:"data,omitempty"`
+	HTML      json.RawMessage `json:"html,omitempty"`
+	Width     float64         `json:"width,omitempty"`
+	Height    float64         `json:"height,omitempty"`
 }
 
 type RenderStream interface {
@@ -97,6 +99,36 @@ func Render(ctx context.Context, stream RenderStream) error {
 	clickRequests := make(chan clickCaptureRequest, 1)
 	clickResults := make(chan clickCaptureResult, 1)
 	go captureClickFrames(chrome, clickRequests, clickResults)
+	mirror := htmlView{}
+	var mirrorRequest int
+	mirrorFailed := false
+	ticker := time.NewTicker(220 * time.Millisecond)
+	ticker.Stop()
+	defer ticker.Stop()
+	var mirrorTicks <-chan time.Time
+	stopMirror := func() {
+		ticker.Stop()
+		mirrorTicks = nil
+		closeCtx, cancel := context.WithTimeout(chrome, 250*time.Millisecond)
+		mirror.close(closeCtx)
+		cancel()
+		mirrorFailed = false
+	}
+	sendHTML := func(ctx context.Context) error {
+		snapshot, err := mirror.snapshot(ctx)
+		if err != nil {
+			if mirrorFailed {
+				return nil
+			}
+			mirrorFailed = true
+			return send(renderOutput{Type: "html-error", RequestID: mirrorRequest, Text: "This page could not be displayed in HTML view. Try Interactive."})
+		}
+		if snapshot == nil {
+			return nil
+		}
+		mirrorFailed = false
+		return send(renderOutput{Type: "html", RequestID: mirrorRequest, Version: mirror.serial, HTML: snapshot})
+	}
 
 	resetViewport := func() {
 		order.reset()
@@ -112,6 +144,13 @@ func Render(ctx context.Context, stream RenderStream) error {
 			return chrome.Err()
 		case err := <-writerDone:
 			return err
+		case <-mirrorTicks:
+			snapshotCtx, cancel := context.WithTimeout(chrome, 2*time.Second)
+			err := sendHTML(snapshotCtx)
+			cancel()
+			if err != nil {
+				return err
+			}
 		case frame := <-clickResults:
 			if screencasting && order.accept(frame.epoch, frame.capturedAt) {
 				replaceLatest(videoQueue, frame.frame)
@@ -122,12 +161,23 @@ func Render(ctx context.Context, stream RenderStream) error {
 			}
 			commandCtx, cancel := context.WithTimeout(chrome, 10*time.Second)
 			switch command.Type {
-			case "read", "stream", "navigate", "reload", "resize":
+			case "read", "html", "stream", "navigate", "reload", "resize":
 				resetViewport()
 			}
-			if command.Type == "read" {
-				var message renderOutput
-				message.Type, message.RequestID = "snapshot", command.RequestID
+			if command.Type == "html-action" {
+				if mirrorTicks != nil && command.RequestID == mirrorRequest {
+					if mirror.action(commandCtx, command.Version, command.Action) == nil {
+						if err := sendHTML(commandCtx); err != nil {
+							cancel()
+							return err
+						}
+					}
+				}
+				cancel()
+				continue
+			}
+			if command.Type == "read" || command.Type == "html" {
+				stopMirror()
 				if screencasting {
 					if _, err := chromedp.Call(commandCtx, page.StopScreencast, cdp.Empty{}); err != nil {
 						cancel()
@@ -139,6 +189,31 @@ func Render(ctx context.Context, stream RenderStream) error {
 					default:
 					}
 				}
+				if command.Type == "html" {
+					mirrorRequest = command.RequestID
+					if command.Address != "" {
+						url, err := address(command.Address)
+						if err == nil {
+							_, err = chromedp.Run(commandCtx, chromedp.Navigate(url))
+						}
+						if err != nil {
+							cancel()
+							if err := send(renderOutput{Type: "html-error", RequestID: mirrorRequest, Text: "Could not load that address in HTML view."}); err != nil {
+								return err
+							}
+							continue
+						}
+					}
+					err := sendHTML(commandCtx)
+					cancel()
+					if err != nil {
+						return err
+					}
+					ticker.Reset(220 * time.Millisecond)
+					mirrorTicks = ticker.C
+					continue
+				}
+				message := renderOutput{Type: "snapshot", RequestID: command.RequestID}
 				text, err := readerSnapshot(commandCtx, command.Address)
 				cancel()
 				if err != nil {
@@ -152,6 +227,7 @@ func Render(ctx context.Context, stream RenderStream) error {
 				continue
 			}
 			if command.Type == "stream" {
+				stopMirror()
 				streamVersion = command.Version
 			}
 			if (command.Type == "stream" || command.Type == "navigate") && !screencasting {
@@ -215,6 +291,9 @@ func Render(ctx context.Context, stream RenderStream) error {
 			var nav page.EventFrameNavigated
 			if json.Unmarshal(raw, &nav) == nil && nav.Frame != nil && nav.Frame.ParentID == "" && nav.Frame.UnreachableURL == "" {
 				resetViewport()
+				if mirror.loader != nav.Frame.LoaderID {
+					mirror.reset()
+				}
 				if url, err := address(nav.Frame.URL + nav.Frame.URLFragment); err == nil {
 					if err := send(renderOutput{Type: "location", Text: url}); err != nil {
 						return err

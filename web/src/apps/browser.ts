@@ -1,12 +1,15 @@
 import { element, json, previewTransportOptions, request, type AppInstance } from "../shared";
 import { Button, HStack, Image, mount as mountView, state, Text, TextField, VStack } from "../ui";
+import { renderBrowserHTML, type HTMLSnapshot } from "./browser-html";
 
 type Route = { address: string; url: string };
-type RenderMode = "stream" | "read";
+type RenderMode = "stream" | "read" | "html";
 type RenderMessage =
   | { type: "ready" }
   | { type: "error" | "location"; text: string }
   | { type: "snapshot" | "snapshot-error"; text: string; requestID: number }
+  | { type: "html"; html: HTMLSnapshot; requestID: number; version: number }
+  | { type: "html-error"; text: string; requestID: number }
   | { type: "frame"; data: string; width: number; height: number; version?: number };
 
 const readerDocument = `<!doctype html><html lang="en"><meta charset="utf-8">
@@ -41,7 +44,11 @@ export function mount(host: HTMLElement): AppInstance {
   readerFrame.setAttribute("sandbox", "");
   readerFrame.referrerPolicy = "no-referrer";
   readerFrame.hidden = true;
-  viewport.append(iframe, image, readerFrame);
+  const htmlPage = element("div", "browser-html-page");
+  htmlPage.setAttribute("role", "region");
+  htmlPage.setAttribute("aria-label", "Interactive HTML page");
+  htmlPage.hidden = true;
+  viewport.append(iframe, image, readerFrame, htmlPage);
   const address = state("");
   const status = state("Enter a site or a server address such as localhost:3000.");
   const activeRoute = state<Route | undefined>(undefined);
@@ -55,6 +62,8 @@ export function mount(host: HTMLElement): AppInstance {
   let renderAttempt = 0;
   let ready = false;
   let snapshotRequest = 0;
+  let htmlRequest = 0;
+  let htmlDocument = 0;
   let streamVersion = 0;
   let writer: WritableStreamDefaultWriter<Uint8Array> | undefined;
   let pendingAddress = "";
@@ -92,6 +101,7 @@ export function mount(host: HTMLElement): AppInstance {
     image.hidden = true;
     clearVideo();
     clearReader();
+    clearHTML();
   }
 
   async function navigate(value: string, addToHistory = true) {
@@ -100,6 +110,7 @@ export function mount(host: HTMLElement): AppInstance {
       pendingAddress = value;
       if (ready) {
         if (rendering.value === "read") readSnapshot(value);
+        else if (rendering.value === "html") showHTML(value);
         else send({ type: "navigate", address: value });
       }
       if (addToHistory) remember(value);
@@ -144,6 +155,18 @@ export function mount(host: HTMLElement): AppInstance {
     readerFrame.removeAttribute("srcdoc");
   }
 
+  function clearHTML() {
+    htmlPage.hidden = true;
+    htmlPage.replaceChildren();
+    htmlDocument = 0;
+  }
+
+  function showHTML(destination?: string) {
+    clearHTML();
+    status.value = "Preparing HTML view…";
+    send({ type: "html", address: destination, requestID: ++htmlRequest });
+  }
+
   function clearVideo() {
     streamVersion++;
     image.removeAttribute("src");
@@ -160,12 +183,16 @@ export function mount(host: HTMLElement): AppInstance {
   function displayRenderMode(mode: RenderMode, destination?: string) {
     image.hidden = mode !== "stream";
     clearVideo();
+    clearHTML();
     if (mode === "read") {
       readSnapshot(destination);
     } else {
       clearReader();
-      status.value = "Opening interactive view…";
-      send({ type: "stream", address: destination, version: streamVersion });
+      if (mode === "html") showHTML(destination);
+      else {
+        status.value = "Opening interactive view…";
+        send({ type: "stream", address: destination, version: streamVersion });
+      }
     }
   }
 
@@ -239,6 +266,25 @@ export function mount(host: HTMLElement): AppInstance {
                 break;
               case "snapshot-error":
                 if (rendering.value === "read" && message.requestID === snapshotRequest) status.value = message.text;
+                break;
+              case "html": {
+                if (rendering.value !== "html" || message.requestID !== htmlRequest) break;
+                htmlPage.hidden = false;
+                const { requestID, version } = message;
+                renderBrowserHTML(htmlPage, message.html, (action) => {
+                  if (rendering.value === "html" && requestID === htmlRequest && version === htmlDocument) {
+                    send({ type: "html-action", requestID, version, action });
+                  }
+                }, htmlDocument === version);
+                htmlDocument = version;
+                status.value = message.html.partial ? "Some content needs Interactive mode." : "";
+                break;
+              }
+              case "html-error":
+                if (rendering.value === "html" && message.requestID === htmlRequest) {
+                  clearHTML();
+                  status.value = message.text;
+                }
                 break;
               case "error":
                 reportedError = true;
@@ -359,6 +405,8 @@ export function mount(host: HTMLElement): AppInstance {
             void navigate(address.value, false);
           }),
           modeButton("read", "Reader", "Read-only view", "doc.text", () => { void renderOnServer("read"); })
+            .disabled(() => !address.value.trim()),
+          modeButton("html", "HTML", "HTML view", "chevron.left.forwardslash.chevron.right", () => { void renderOnServer("html"); })
             .disabled(() => !address.value.trim()),
           modeButton("stream", "Interactive", "Render on Dellom", "desktopcomputer", () => { void renderOnServer("stream"); })
             .disabled(() => !address.value.trim()),
