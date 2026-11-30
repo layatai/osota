@@ -3,7 +3,6 @@ package browser
 import (
 	"bytes"
 	_ "embed"
-	"encoding/json"
 	"io"
 	"mime"
 	"net/http"
@@ -49,11 +48,11 @@ func interceptFrameRedirect(response *http.Response, relayOrigin string, parent,
 		"Content-Security-Policy": {"default-src 'none'; script-src 'self'"},
 	}
 	response.StatusCode, response.Status = http.StatusOK, "200 OK"
-	setHTMLBody(response, interceptMarkup([]byte(body), relayOrigin, parent.String(), upstream, nil))
+	setHTMLBody(response, interceptMarkup([]byte(body), relayOrigin, parent.String(), upstream))
 	return true
 }
 
-func interceptHTMLResponse(response *http.Response, relayOrigin string, parent, upstream *url.URL, overrideFrame bool, dependencies map[string]string) error {
+func interceptHTMLResponse(response *http.Response, relayOrigin string, parent, upstream *url.URL, overrideFrame bool) error {
 	request := response.Request
 	if request == nil || request.Method == http.MethodHead ||
 		!isDocumentRequest(request) || response.StatusCode < 200 || response.StatusCode == http.StatusNoContent ||
@@ -91,10 +90,7 @@ func interceptHTMLResponse(response *http.Response, relayOrigin string, parent, 
 		return nil
 	}
 	_ = response.Body.Close()
-	if len(dependencies) != 0 {
-		rewriteDependencyCSP(response.Header, dependencies)
-	}
-	setHTMLBody(response, interceptMarkup(raw, relayOrigin, parent.String(), upstream, dependencies))
+	setHTMLBody(response, interceptMarkup(raw, relayOrigin, parent.String(), upstream))
 	return nil
 }
 
@@ -168,7 +164,7 @@ func couldFrame(source string, parent *url.URL) bool {
 
 var srcsetURLs = regexp.MustCompile(`(^|,\s*)((?:https?:)?//[^\s,]+)`)
 
-func interceptMarkup(source []byte, relayOrigin, parent string, upstream *url.URL, dependencies map[string]string) []byte {
+func interceptMarkup(source []byte, relayOrigin, parent string, upstream *url.URL) []byte {
 	z := html.NewTokenizer(bytes.NewReader(source))
 	z.SetMaxBuf(maxRelayHTML)
 	var body bytes.Buffer
@@ -206,26 +202,15 @@ func interceptMarkup(source []byte, relayOrigin, parent string, upstream *url.UR
 			for i := range token.Attr {
 				attr := &token.Attr[i]
 				mapped := attr.Val
-				targets := dependencies
-				switch token.Data {
-				case "a", "form", "button", "iframe", "frame", "object", "embed", "base":
-					targets = nil
-				}
 				switch attr.Key {
 				case "src", "href", "action", "formaction", "poster", "data-src":
-					mapped = relayAttribute(attr.Val, relayOrigin, upstream, targets)
+					mapped = relayAttribute(attr.Val, relayOrigin, upstream)
 				case "srcset", "data-srcset":
 					if !strings.Contains(strings.ToLower(attr.Val), "data:") {
 						mapped = srcsetURLs.ReplaceAllStringFunc(attr.Val, func(match string) string {
 							fields := srcsetURLs.FindStringSubmatch(match)
-							return fields[1] + relayAttribute(fields[2], relayOrigin, upstream, targets)
+							return fields[1] + relayAttribute(fields[2], relayOrigin, upstream)
 						})
-					}
-				case "content":
-					if metaPolicy && len(dependencies) != 0 {
-						policy := http.Header{"Content-Security-Policy": {attr.Val}}
-						rewriteDependencyCSP(policy, dependencies)
-						mapped = policy.Get("Content-Security-Policy")
 					}
 				}
 				if mapped != attr.Val {
@@ -245,10 +230,8 @@ func interceptMarkup(source []byte, relayOrigin, parent string, upstream *url.UR
 		}
 		body.WriteString(raw)
 	}
-	targets, _ := json.Marshal(dependencies)
 	script := `<script src="` + html.EscapeString(relayOrigin+interceptorPath) + `" data-upstream="` +
-		html.EscapeString(upstream.String()) + `" data-parent="` + html.EscapeString(parent) +
-		`" data-dependencies="` + html.EscapeString(string(targets)) + `"></script>`
+		html.EscapeString(upstream.String()) + `" data-parent="` + html.EscapeString(parent) + `"></script>`
 	var output bytes.Buffer
 	output.Grow(body.Len() + len(script))
 	output.Write(body.Bytes()[:insertion])
@@ -257,7 +240,7 @@ func interceptMarkup(source []byte, relayOrigin, parent string, upstream *url.UR
 	return output.Bytes()
 }
 
-func relayAttribute(value, relayOrigin string, upstream *url.URL, dependencies map[string]string) string {
+func relayAttribute(value, relayOrigin string, upstream *url.URL) string {
 	ref, err := url.Parse(strings.TrimSpace(value))
 	if err != nil || ref.Host == "" || ref.User != nil {
 		return value
@@ -266,9 +249,6 @@ func relayAttribute(value, relayOrigin string, upstream *url.URL, dependencies m
 	key := frameOriginKey(target)
 	if key == frameOriginKey(upstream) {
 		return relayOrigin + requestPath(target)
-	}
-	if mapped := dependencies[key]; mapped != "" {
-		return mapped + requestPath(target)
 	}
 	return value
 }

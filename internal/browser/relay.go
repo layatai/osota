@@ -13,7 +13,6 @@ import (
 	"net/http/httputil"
 	"net/netip"
 	"net/url"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -33,16 +32,14 @@ type Route struct {
 }
 
 type relay struct {
-	server       *http.Server
-	transport    *http.Transport
-	origin       string
-	upstream     string
-	port         uint16
-	lastUsed     time.Time
-	start        string
-	started      bool
-	parent       *relay
-	dependencies map[string]string
+	server    *http.Server
+	transport *http.Transport
+	origin    string
+	upstream  string
+	port      uint16
+	lastUsed  time.Time
+	start     string
+	started   bool
 }
 
 type Relays struct {
@@ -54,7 +51,6 @@ type Relays struct {
 	mu             sync.Mutex
 	routes         map[string]*relay
 	frameOverrides map[string]bool
-	dependencies   map[string][]*url.URL
 	closed         bool
 }
 
@@ -92,21 +88,17 @@ func (m *Relays) open(value string, intercept bool) (Route, error) {
 	}
 	now := time.Now()
 	for key, route := range m.routes {
-		if now.Sub(route.root().lastUsed) > 15*time.Minute {
+		if now.Sub(route.lastUsed) > 15*time.Minute {
 			route.close()
 			delete(m.routes, key)
 		}
 	}
 	route := m.routes[key]
 	if route == nil {
-		needed := 1
-		if intercept {
-			needed += len(m.dependencies[frameOriginKey(target)])
-		}
-		if len(m.routes)+needed > maxRoutes {
+		if len(m.routes) >= maxRoutes {
 			return Route{}, errors.New("Too many Browser sites are open. Try again after an idle site expires.")
 		}
-		route, err = m.listen(target, intercept, nil)
+		route, err = m.listen(target, intercept)
 		if err != nil {
 			return Route{}, fmt.Errorf("%w: %v", ErrRelayUnavailable, err)
 		}
@@ -138,14 +130,7 @@ func (r *relay) close() {
 	r.transport.CloseIdleConnections()
 }
 
-func (r *relay) root() *relay {
-	if r.parent != nil {
-		return r.parent
-	}
-	return r
-}
-
-func (m *Relays) listen(target *url.URL, intercept bool, parent *relay) (*relay, error) {
+func (m *Relays) listen(target *url.URL, intercept bool) (*relay, error) {
 	var nonce [16]byte
 	if _, err := rand.Read(nonce[:]); err != nil {
 		return nil, err
@@ -156,34 +141,11 @@ func (m *Relays) listen(target *url.URL, intercept bool, parent *relay) (*relay,
 	}
 	port := uint16(listener.Addr().(*net.TCPAddr).Port)
 	host := net.JoinHostPort(m.origin.Hostname(), strconv.Itoa(int(port)))
-	route := &relay{origin: "https://" + host, upstream: upstreamOrigin(target), port: port, start: hex.EncodeToString(nonce[:]), parent: parent}
-	if intercept {
-		route.dependencies = make(map[string]string)
-		var added []string
-		for _, target := range m.dependencies[frameOriginKey(target)] {
-			child, err := m.listen(target, false, route)
-			if err != nil {
-				_ = listener.Close()
-				for _, key := range added {
-					m.routes[key].close()
-					delete(m.routes, key)
-				}
-				return nil, err
-			}
-			targetKey := frameOriginKey(target)
-			key := route.origin + "\x00" + targetKey
-			m.routes[key] = child
-			added = append(added, key)
-			route.dependencies[targetKey] = child.origin
-		}
-	}
+	route := &relay{origin: "https://" + host, upstream: upstreamOrigin(target), port: port, start: hex.EncodeToString(nonce[:])}
 	proxy := m.proxy(route, &url.URL{Scheme: target.Scheme, Host: target.Host}, intercept)
 	policy := "worker-src 'none'; frame-ancestors 'self' " + m.origin.String()
 	if intercept {
-		policy += "; " + relayContentPolicy(route.origin, route.dependencies)
-	}
-	if parent != nil {
-		policy = "frame-ancestors 'none'; sandbox"
+		policy += "; frame-src 'self'; object-src 'none'; form-action 'self'; base-uri 'self'"
 	}
 	route.server = &http.Server{
 		TLSConfig: m.tls.Clone(), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: time.Minute, MaxHeaderBytes: 32 * 1024,
@@ -193,12 +155,7 @@ func (m *Relays) listen(target *url.URL, intercept bool, parent *relay) (*relay,
 				return
 			}
 			origin := r.Header.Get("Origin")
-			if route.parent != nil {
-				if !dependencyOriginAllowed(r, route.parent.origin) {
-					http.Error(w, "This proxy origin only serves app dependencies", http.StatusForbidden)
-					return
-				}
-			} else if (origin != "" && origin != route.origin) ||
+			if (origin != "" && origin != route.origin) ||
 				(r.Method != http.MethodGet && r.Method != http.MethodHead && origin != route.origin) {
 				http.Error(w, "Same-origin request required", http.StatusForbidden)
 				return
@@ -207,9 +164,8 @@ func (m *Relays) listen(target *url.URL, intercept bool, parent *relay) (*relay,
 			w.Header().Set("Referrer-Policy", "no-referrer")
 			w.Header().Set("Content-Security-Policy", policy)
 			m.mu.Lock()
-			root := route.root()
-			root.lastUsed = time.Now()
-			if route.parent == nil && r.URL.Path == startPath && r.URL.Query().Get("key") == route.start {
+			route.lastUsed = time.Now()
+			if r.URL.Path == startPath && r.URL.Query().Get("key") == route.start {
 				path := r.URL.Query().Get("path")
 				if !safePath(path) {
 					m.mu.Unlock()
@@ -224,7 +180,7 @@ func (m *Relays) listen(target *url.URL, intercept bool, parent *relay) (*relay,
 				http.Redirect(w, r, path, http.StatusSeeOther)
 				return
 			}
-			started := root.started
+			started := route.started
 			m.mu.Unlock()
 			if !started {
 				http.Error(w, "Open this site from Osota first", http.StatusForbidden)
@@ -241,21 +197,6 @@ func (m *Relays) listen(target *url.URL, intercept bool, parent *relay) (*relay,
 	}
 	go func() { _ = route.server.ServeTLS(listener, "", "") }()
 	return route, nil
-}
-
-func relayContentPolicy(origin string, dependencies map[string]string) string {
-	sources := []string{origin}
-	for _, dependency := range dependencies {
-		sources = append(sources, dependency)
-	}
-	sort.Strings(sources)
-	resourceOrigins := strings.Join(sources, " ")
-	sockets := strings.ReplaceAll(resourceOrigins, "https://", "wss://")
-	return "frame-src 'self'; object-src 'none'; form-action 'self'; base-uri 'self'; " +
-		"connect-src " + resourceOrigins + " " + sockets + "; " +
-		"default-src " + resourceOrigins + " data: blob:; " +
-		"script-src " + resourceOrigins + " data: blob: 'unsafe-inline' 'unsafe-eval'; " +
-		"style-src " + resourceOrigins + " data: blob: 'unsafe-inline'"
 }
 
 func (m *Relays) proxy(route *relay, target *url.URL, intercept bool) *httputil.ReverseProxy {
@@ -275,12 +216,7 @@ func (m *Relays) proxy(route *relay, target *url.URL, intercept bool) *httputil.
 			if intercept && isDocumentRequest(r.In) {
 				r.Out.Header.Del("Accept-Encoding")
 			}
-			if route.parent != nil {
-				if r.Out.Header.Get("Origin") == route.parent.origin {
-					r.Out.Header.Set("Origin", route.parent.upstream)
-				}
-				r.Out.Header.Set("Sec-Fetch-Site", "cross-site")
-			} else if r.Out.Header.Get("Origin") == route.origin {
+			if r.Out.Header.Get("Origin") == route.origin {
 				r.Out.Header.Set("Origin", route.upstream)
 			}
 			for _, cookie := range jar.Cookies(r.Out.URL) {
@@ -293,11 +229,6 @@ func (m *Relays) proxy(route *relay, target *url.URL, intercept bool) *httputil.
 			r.Header.Del("Cache-Control")
 			r.Header.Del("Referrer-Policy")
 			r.Header.Del("Clear-Site-Data")
-			if route.parent != nil && r.Request.Header.Get("Origin") == route.parent.upstream {
-				if allow := r.Header.Values("Access-Control-Allow-Origin"); len(allow) == 1 && allow[0] == route.parent.upstream {
-					r.Header.Set("Access-Control-Allow-Origin", route.parent.origin)
-				}
-			}
 			if location, err := r.Location(); err == nil {
 				if frameOriginKey(location) == frameOriginKey(target) {
 					r.Header.Set("Location", route.origin+requestPath(location))
@@ -307,7 +238,7 @@ func (m *Relays) proxy(route *relay, target *url.URL, intercept bool) *httputil.
 				}
 			}
 			if intercept {
-				return interceptHTMLResponse(r, route.origin, m.origin, target, overrideFrame, route.dependencies)
+				return interceptHTMLResponse(r, route.origin, m.origin, target, overrideFrame)
 			}
 			return nil
 		},
@@ -315,6 +246,15 @@ func (m *Relays) proxy(route *relay, target *url.URL, intercept bool) *httputil.
 			http.Error(w, "The server could not reach this site. Check the hostname, port, and HTTP or HTTPS scheme.", http.StatusBadGateway)
 		},
 	}
+}
+
+func upstreamOrigin(target *url.URL) string {
+	port := originPort(target)
+	key := frameOriginKey(target)
+	if (target.Scheme == "https" && port == "443") || (target.Scheme == "http" && port == "80") {
+		return strings.TrimSuffix(key, ":"+port)
+	}
+	return key
 }
 
 func requestPath(target *url.URL) string {

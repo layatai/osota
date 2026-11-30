@@ -63,7 +63,7 @@ func TestFrameOverrideForLinksInsideHTMLIframe(t *testing.T) {
 			}
 			response.Header.Set("Content-Security-Policy", original)
 			response.Header.Set("X-Frame-Options", "SAMEORIGIN")
-			if err := interceptHTMLResponse(response, relay, parent, upstream, test.override, nil); err != nil {
+			if err := interceptHTMLResponse(response, relay, parent, upstream, test.override); err != nil {
 				t.Fatal(err)
 			}
 			defer response.Body.Close()

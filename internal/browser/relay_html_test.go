@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -18,7 +19,7 @@ func TestInterceptMarkupPreservesUpstreamResourcesAndPolicyOrder(t *testing.T) {
 <body><img srcset="//dev.test:3000/a.png 1x, https://cdn.example/a.png 2x">
 <form action="http://dev.test:3000/save?x=1&amp;y=2"><img src="https://cdn.example/a.png"></form>
 <a href="http://dev.test:3001/other">Another service</a><a href="/relative">Relative</a></body></html>`
-	got := string(interceptMarkup([]byte(source), relay, "https://osota.test:8443", upstream, nil))
+	got := string(interceptMarkup([]byte(source), relay, "https://osota.test:8443", upstream))
 	for _, expected := range []string{
 		relay + "/site.css", relay + "/site.js", relay + "/a.png 1x",
 		relay + "/save?x=1&amp;y=2", "https://cdn.example/a.png", "http://dev.test:3001/other",
@@ -74,6 +75,8 @@ func TestHTMLFetchFragmentsAreNotInterceptedAsDocuments(t *testing.T) {
 
 func TestHTMLRelayInterceptsDocumentsWithoutServingDeniedFrames(t *testing.T) {
 	parent, _ := url.Parse("https://127.0.0.1:8443")
+	const asset = "https://cdn.example.com/lead.png"
+	policy := "default-src 'self'; img-src https://cdn.example.com; connect-src https://api.example.com; frame-ancestors " + parent.String()
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/same-origin":
@@ -90,8 +93,8 @@ func TestHTMLRelayInterceptsDocumentsWithoutServingDeniedFrames(t *testing.T) {
 			_, _ = io.WriteString(w, "<p>Private upstream body</p>")
 			return
 		}
-		w.Header().Set("Content-Security-Policy", "default-src 'self'; frame-ancestors "+parent.String())
-		_, _ = io.WriteString(w, "<p>Allowed page</p>")
+		w.Header().Set("Content-Security-Policy", policy)
+		_, _ = io.WriteString(w, `<p>Allowed page</p><img src="`+asset+`">`)
 	}))
 	defer upstream.Close()
 	cert := httptest.NewTLSServer(http.NotFoundHandler())
@@ -119,8 +122,12 @@ func TestHTMLRelayInterceptsDocumentsWithoutServingDeniedFrames(t *testing.T) {
 		return res, string(body)
 	}
 	allowed, body := get(route.URL, "iframe")
+	wantPolicies := []string{
+		"worker-src 'none'; frame-ancestors 'self' " + parent.String() + "; frame-src 'self'; object-src 'none'; form-action 'self'; base-uri 'self'",
+		policy,
+	}
 	if allowed.StatusCode != http.StatusOK || !strings.Contains(body, interceptorPath) ||
-		!strings.Contains(strings.Join(allowed.Header.Values("Content-Security-Policy"), " "), "default-src 'self'") {
+		!strings.Contains(body, `src="`+asset+`"`) || !slices.Equal(allowed.Header.Values("Content-Security-Policy"), wantPolicies) {
 		t.Fatalf("unexpected allowed page status %d, headers %v and body %s", allowed.StatusCode, allowed.Header, body)
 	}
 	origin, _ := url.Parse(allowed.Request.URL.Scheme + "://" + allowed.Request.URL.Host)
