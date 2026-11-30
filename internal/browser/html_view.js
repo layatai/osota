@@ -7,27 +7,36 @@
   observer.observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
   const blocks = new Set("article section main header footer div p h1 h2 h3 h4 h5 h6 ul ol li dl dt dd blockquote pre code strong em b i small span table caption thead tbody tfoot tr th td br hr".split(" "));
   const excluded = new Set("script style template noscript iframe frame object embed canvas audio video dialog datalist".split(" "));
+  const media = new Set(["img", "iframe", "canvas", "audio", "video", "object", "embed"]);
   const inputs = new Set("text search email url tel number password date time checkbox radio submit button".split(" "));
 
   function snapshot() {
     if (!dirty) return null;
     dirty = false;
     let partial = false;
+    let fallback = "";
     let remaining = 1800;
     const visible = new Map();
     function visit(node, level) {
-      if (remaining-- <= 0 || level > 48) { partial = true; return []; }
+      if (remaining-- <= 0 || level > 48) { fallback = "complexity"; return []; }
       if (node.nodeType === Node.TEXT_NODE) return [{ text: node.data.slice(0, 2000) }];
       if (node.nodeType !== Node.ELEMENT_NODE) return [];
       if (node.namespaceURI !== "http://www.w3.org/1999/xhtml") { partial = true; return []; }
       const name = node.localName;
       if (node.hidden || node.getAttribute("aria-hidden") === "true") return [];
-      if (excluded.has(name)) {
-        if (["iframe", "canvas", "audio", "video", "object", "embed"].includes(name)) partial = true;
-        return [];
-      }
       const style = getComputedStyle(node);
       if (style.display === "none" || style.visibility === "hidden") return [];
+      if (media.has(name)) {
+        const bounds = node.getBoundingClientRect();
+        if (bounds.width >= 240 && bounds.height >= 120) {
+          fallback = "media";
+          return [];
+        }
+      }
+      if (excluded.has(name)) {
+        if (media.has(name)) partial = true;
+        return [];
+      }
       if (name === "img") return node.alt ? [{ text: "[" + node.alt.slice(0, 240) + "]" }] : [];
       if (name === "input" && node.type === "hidden") return [];
       if ((name === "input" && !inputs.has(node.type)) || (name === "select" && node.multiple)) {
@@ -38,7 +47,7 @@
       const control = ["a", "button", "input", "textarea", "select", "form", "label"].includes(name);
       const childNodes = [];
       for (const child of node.childNodes) {
-        if (remaining <= 0) { partial = true; break; }
+        if (fallback) break;
         childNodes.push(...visit(child, level + 1));
       }
       if (!control && name !== "option" && !blocks.has(name)) return childNodes;
@@ -61,6 +70,10 @@
       return [item];
     }
     const nodes = document.body ? visit(document.body, 0) : [];
+    if (fallback) {
+      active.clear();
+      return { nodes: [], partial: true, fallback };
+    }
     active = visible;
     return { nodes, partial };
   }

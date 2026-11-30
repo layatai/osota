@@ -1,6 +1,6 @@
 import { element, json, previewTransportOptions, request, type AppInstance } from "../shared";
 import { Button, HStack, Image, mount as mountView, state, Text, TextField, VStack } from "../ui";
-import { renderBrowserHTML, type HTMLSnapshot } from "./browser-html";
+import { htmlFallbackMessage, renderBrowserHTML, type HTMLSnapshot } from "./browser-html";
 
 type Route = { address: string; url: string };
 type RenderMode = "stream" | "read" | "html";
@@ -269,6 +269,13 @@ export function mount(host: HTMLElement): AppInstance {
                 break;
               case "html": {
                 if (rendering.value !== "html" || message.requestID !== htmlRequest) break;
+                const fallback = htmlFallbackMessage(message.html);
+                if (fallback) {
+                  rendering.value = "stream";
+                  displayRenderMode("stream");
+                  status.value = fallback;
+                  break;
+                }
                 htmlPage.hidden = false;
                 const { requestID, version } = message;
                 renderBrowserHTML(htmlPage, message.html, (action) => {

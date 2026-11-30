@@ -11,7 +11,12 @@ type HTMLNode = {
   checked?: boolean;
   readOnly?: boolean;
 };
-export type HTMLSnapshot = { nodes: HTMLNode[]; partial: boolean };
+export type HTMLSnapshot = { nodes: HTMLNode[]; partial: boolean; fallback?: "media" | "complexity" };
+
+export function htmlFallbackMessage(snapshot: HTMLSnapshot): string | undefined {
+  if (snapshot.fallback === "media") return "Showing the full page in Interactive because it contains media.";
+  if (snapshot.fallback === "complexity") return "Showing the full page in Interactive because it is too complex for HTML mode.";
+}
 
 const blocks = new Set("article section main header footer div p h1 h2 h3 h4 h5 h6 ul ol li dl dt dd blockquote pre code strong em b i small span table caption thead tbody tfoot tr th td br hr".split(" "));
 const inputTypes = new Set("text search email url tel number password date time checkbox radio submit button".split(" "));

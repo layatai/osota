@@ -86,7 +86,7 @@ func (view *htmlView) snapshot(ctx context.Context) (json.RawMessage, error) {
 		return nil, err
 	}
 	if len(snapshot) > maxReaderBytes {
-		return nil, errors.New("this page is too large for HTML view")
+		snapshot = json.RawMessage(`{"nodes":[],"partial":true,"fallback":"complexity"}`)
 	}
 	if bytes.Equal(snapshot, []byte("null")) || bytes.Equal(snapshot, view.last) {
 		return nil, nil
