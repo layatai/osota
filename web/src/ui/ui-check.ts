@@ -7,8 +7,18 @@ import {
   Button, CommandMenu, Divider, DisclosureGroup, ForEach, mount, Picker, Slider, state, Stepper, Table, TableColumn, TabView,
   Text, TextEditor, TextField, Toggle, VStack,
 } from "./index";
+import { appIcon } from "../icons";
 
 const results: Record<string, boolean> = {};
+{
+  const icon = appIcon("web", "Example", "https://example.com:8443/app?q=private#view");
+  const image = icon.querySelector("img")!;
+  results.webAppFavicon = image.src === "https://example.com:8443/favicon.ico" && image.alt === "" && image.referrerPolicy === "no-referrer";
+  image.removeAttribute("src");
+  image.dispatchEvent(new Event("error"));
+  results.webAppFaviconFallback = icon.textContent === "E" && !icon.querySelector("img");
+  results.builtInIconUnchanged = appIcon("terminal").textContent === "›_";
+}
 const host = document.createElement("div");
 document.body.append(host);
 

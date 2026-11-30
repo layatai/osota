@@ -469,6 +469,7 @@ button:focus-visible, summary:focus-visible {
 .app-icon--calculator { --tile-a: #9d97aa; --tile-b: #6c677c; --symbol: #eee7ee; }
 .app-icon--web { --tile-a: #607d8d; --tile-b: #354d62; --symbol: #f0f6ff; }
 .app-icon--web .app-symbol { font-size: calc(var(--size) * .45); font-weight: 650; line-height: 1; }
+.app-favicon { display: block; width: calc(var(--size) * .72); height: calc(var(--size) * .72); object-fit: contain; }
 
 .app-symbol { position: relative; display: block; }
 .app-icon--files .app-symbol {

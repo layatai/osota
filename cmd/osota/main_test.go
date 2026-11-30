@@ -68,6 +68,9 @@ func TestOwnerAndTransportGuards(t *testing.T) {
 			if test.name == "bootstrap" && !strings.Contains(w.Header().Get("Alt-Svc"), "h3=") {
 				t.Fatalf("missing HTTP/3 advertisement: %v", w.Header())
 			}
+			if test.name == "bootstrap" && !strings.Contains(w.Header().Get("Content-Security-Policy"), "img-src 'self' data: https: http:;") {
+				t.Fatalf("favicon sources missing from content security policy: %v", w.Header())
+			}
 		})
 	}
 }
