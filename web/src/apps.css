@@ -544,7 +544,9 @@
 .browser-viewport { display: grid; flex: 1 1 0; min-height: 0; min-width: 0; background: #fff; overflow: hidden; }
 .browser-viewport > * { grid-area: 1 / 1; width: 100%; height: 100%; min-width: 0; min-height: 0; border: 0; }
 .browser-frame { display: block; object-fit: contain; user-select: none; background: #f0f2ec; }
-.browser-frame:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.browser-pixels { position: relative; overflow: hidden; }
+.browser-pixels > .browser-frame { position: absolute; inset: 0; width: 100%; height: 100%; }
+.browser-pixels:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .browser-html-page { overflow: auto; padding: clamp(12px, 4%, 28px); color: var(--ink); font: 15px/1.55 system-ui, sans-serif; overflow-wrap: anywhere; }
 .browser-html-page > div { max-width: 78ch; margin-inline: auto; }
 .browser-html-page pre { overflow: auto; }

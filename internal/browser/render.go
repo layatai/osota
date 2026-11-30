@@ -47,7 +47,7 @@ type RenderStream interface {
 	SetWriteDeadline(time.Time) error
 }
 
-func Render(ctx context.Context, stream RenderStream) error {
+func Render(ctx context.Context, stream RenderStream, openVideo OpenVideoStream) error {
 	output := json.NewEncoder(stream)
 	output.SetEscapeHTML(false)
 	write := func(message renderOutput) error {
@@ -96,6 +96,46 @@ func Render(ctx context.Context, stream RenderStream) error {
 	var streamVersion uint32
 	var order frameOrder
 	var width, height float64
+	var sequence uint32
+	var encoder *browserEncoder
+	var videoDone <-chan error
+	var latest renderOutput
+	stopVideo := func() {
+		if encoder != nil {
+			encoder.stop()
+			encoder, videoDone = nil, nil
+		}
+	}
+	defer stopVideo()
+	publish := func(frame renderOutput) {
+		latest = frame
+		if openVideo == nil {
+			replaceLatest(videoQueue, frame)
+			return
+		}
+		if frame.Width <= 0 || frame.Height <= 0 {
+			return
+		}
+		if encoder == nil || frame.Width != encoder.width || frame.Height != encoder.height {
+			stopVideo()
+			sequence++
+			encoder = startBrowserEncoder(chrome, openVideo, frame, sequence)
+			videoDone = encoder.done
+			return
+		}
+		replaceLatest(encoder.frames, frame)
+	}
+	useJPEG := func() error {
+		openVideo = nil
+		stopVideo()
+		if err := send(renderOutput{Type: "video-unavailable", Version: streamVersion, Text: "Video is unavailable. Using image streaming."}); err != nil {
+			return err
+		}
+		if screencasting && len(latest.Data) != 0 {
+			replaceLatest(videoQueue, latest)
+		}
+		return nil
+	}
 	clickRequests := make(chan clickCaptureRequest, 1)
 	clickResults := make(chan clickCaptureResult, 1)
 	go captureClickFrames(chrome, clickRequests, clickResults)
@@ -144,6 +184,10 @@ func Render(ctx context.Context, stream RenderStream) error {
 			return chrome.Err()
 		case err := <-writerDone:
 			return err
+		case <-videoDone:
+			if err := useJPEG(); err != nil {
+				return err
+			}
 		case <-mirrorTicks:
 			snapshotCtx, cancel := context.WithTimeout(chrome, 2*time.Second)
 			err := sendHTML(snapshotCtx)
@@ -153,13 +197,22 @@ func Render(ctx context.Context, stream RenderStream) error {
 			}
 		case frame := <-clickResults:
 			if screencasting && order.accept(frame.epoch, frame.capturedAt) {
-				replaceLatest(videoQueue, frame.frame)
+				publish(frame.frame)
 			}
 		case command, ok := <-commands:
 			if !ok {
 				return nil
 			}
 			commandCtx, cancel := context.WithTimeout(chrome, 10*time.Second)
+			if command.Type == "video-fallback" {
+				cancel()
+				if openVideo != nil && command.Version == streamVersion {
+					if err := useJPEG(); err != nil {
+						return err
+					}
+				}
+				continue
+			}
 			switch command.Type {
 			case "read", "html", "stream", "navigate", "reload", "resize":
 				resetViewport()
@@ -178,6 +231,8 @@ func Render(ctx context.Context, stream RenderStream) error {
 			}
 			if command.Type == "read" || command.Type == "html" {
 				stopMirror()
+				stopVideo()
+				latest = renderOutput{}
 				if screencasting {
 					if _, err := chromedp.Call(commandCtx, page.StopScreencast, cdp.Empty{}); err != nil {
 						cancel()
@@ -228,6 +283,8 @@ func Render(ctx context.Context, stream RenderStream) error {
 			}
 			if command.Type == "stream" {
 				stopMirror()
+				stopVideo()
+				latest = renderOutput{}
 				streamVersion = command.Version
 			}
 			if (command.Type == "stream" || command.Type == "navigate") && !screencasting {
@@ -273,7 +330,7 @@ func Render(ctx context.Context, stream RenderStream) error {
 					capturedAt = time.Now().UnixNano()
 				}
 				if order.accept(order.epoch, capturedAt) {
-					replaceLatest(videoQueue, renderOutput{
+					publish(renderOutput{
 						Type: "frame", Data: frame.Data, Width: width, Height: height, Version: streamVersion,
 					})
 				}

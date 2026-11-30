@@ -1,6 +1,7 @@
 import { element, json, previewTransportOptions, request, type AppInstance } from "../shared";
 import { Button, HStack, Image, mount as mountView, state, Text, TextField, VStack } from "../ui";
 import { htmlFallbackMessage, renderBrowserHTML, type HTMLSnapshot } from "./browser-html";
+import { receiveBrowserVideo } from "./browser-video";
 
 type Route = { address: string; url: string };
 type RenderMode = "stream" | "read" | "html";
@@ -10,6 +11,7 @@ type RenderMessage =
   | { type: "snapshot" | "snapshot-error"; text: string; requestID: number }
   | { type: "html"; html: HTMLSnapshot; requestID: number; version: number }
   | { type: "html-error"; text: string; requestID: number }
+  | { type: "video-unavailable"; text: string; version: number }
   | { type: "frame"; data: string; width: number; height: number; version?: number };
 
 const readerDocument = `<!doctype html><html lang="en"><meta charset="utf-8">
@@ -34,11 +36,18 @@ export function mount(host: HTMLElement): AppInstance {
   iframe.sandbox.add("allow-same-origin", "allow-scripts", "allow-forms");
   iframe.referrerPolicy = "no-referrer";
   iframe.hidden = true;
+  const pixels = element("div", "browser-pixels");
+  pixels.tabIndex = 0;
+  pixels.setAttribute("aria-label", "Interactive browser surface");
+  pixels.hidden = true;
   const image = element("img", "browser-frame");
-  image.alt = "Browser page rendered on Dellom";
+  image.alt = "Browser page rendered on the server";
   image.draggable = false;
-  image.tabIndex = 0;
   image.hidden = true;
+  const canvas = element("canvas", "browser-frame browser-video");
+  canvas.hidden = true;
+  const paint = canvas.getContext("2d");
+  pixels.append(image, canvas);
   const readerFrame = element("iframe");
   readerFrame.title = "Read-only website";
   readerFrame.setAttribute("sandbox", "");
@@ -48,7 +57,7 @@ export function mount(host: HTMLElement): AppInstance {
   htmlPage.setAttribute("role", "region");
   htmlPage.setAttribute("aria-label", "Interactive HTML page");
   htmlPage.hidden = true;
-  viewport.append(iframe, image, readerFrame, htmlPage);
+  viewport.append(iframe, pixels, readerFrame, htmlPage);
   const address = state("");
   const status = state("Enter a site or a server address such as localhost:3000.");
   const activeRoute = state<Route | undefined>(undefined);
@@ -65,6 +74,7 @@ export function mount(host: HTMLElement): AppInstance {
   let htmlRequest = 0;
   let htmlDocument = 0;
   let streamVersion = 0;
+  let videoEnabled = false;
   let writer: WritableStreamDefaultWriter<Uint8Array> | undefined;
   let pendingAddress = "";
   let frameWidth = 0;
@@ -98,7 +108,7 @@ export function mount(host: HTMLElement): AppInstance {
     writer = undefined;
     renderConnection?.close();
     renderConnection = undefined;
-    image.hidden = true;
+    pixels.hidden = true;
     clearVideo();
     clearReader();
     clearHTML();
@@ -169,6 +179,10 @@ export function mount(host: HTMLElement): AppInstance {
 
   function clearVideo() {
     streamVersion++;
+    canvas.hidden = true;
+    canvas.width = 0;
+    canvas.height = 0;
+    image.hidden = true;
     image.removeAttribute("src");
     frameWidth = 0;
     frameHeight = 0;
@@ -181,7 +195,7 @@ export function mount(host: HTMLElement): AppInstance {
   }
 
   function displayRenderMode(mode: RenderMode, destination?: string) {
-    image.hidden = mode !== "stream";
+    pixels.hidden = mode !== "stream";
     clearVideo();
     clearHTML();
     if (mode === "read") {
@@ -219,8 +233,13 @@ export function mount(host: HTMLElement): AppInstance {
     try {
       const url = new URL("/browser-render", location.origin);
       const options = await previewTransportOptions(url.hostname);
+      const videoSupported = !!paint && typeof VideoDecoder !== "undefined" &&
+        !!(await VideoDecoder.isConfigSupported({ codec: "vp8", optimizeForLatency: true }).catch(() => undefined))?.supported;
       if (disposed || attempt !== renderAttempt) return;
-      connection = new WebTransport(url.href, options);
+      videoEnabled = videoSupported;
+      if (videoEnabled) url.searchParams.set("video", "vp8");
+      const current = new WebTransport(url.href, options);
+      connection = current;
       renderConnection = connection;
       void connection.closed.catch(() => {});
       timeout = window.setTimeout(() => connection?.close(), 20000);
@@ -229,6 +248,31 @@ export function mount(host: HTMLElement): AppInstance {
       const stream = await connection.createBidirectionalStream();
       if (disposed || attempt !== renderAttempt) return;
       writer = stream.writable.getWriter();
+      if (videoEnabled && paint) {
+        const accepts = (version: number) => renderConnection === current && rendering.value === "stream" &&
+          videoEnabled && version === streamVersion;
+        void receiveBrowserVideo(current, {
+          accepts,
+          draw(frame, size) {
+            if (canvas.width !== frame.displayWidth || canvas.height !== frame.displayHeight) {
+              canvas.width = frame.displayWidth;
+              canvas.height = frame.displayHeight;
+            }
+            paint.drawImage(frame, 0, 0);
+            frameWidth = size.width;
+            frameHeight = size.height;
+            image.hidden = true;
+            canvas.hidden = false;
+            if (status.value === "Opening interactive view…") status.value = "";
+          },
+          failed(version) {
+            if (accepts(version)) {
+              videoEnabled = false;
+              send({ type: "video-fallback", version });
+            }
+          },
+        }).catch(() => {});
+      }
       const reader = stream.readable.pipeThrough(new TextDecoderStream()).getReader();
       let buffer = "";
       try {
@@ -256,7 +300,13 @@ export function mount(host: HTMLElement): AppInstance {
                 frameWidth = message.width;
                 frameHeight = message.height;
                 image.src = "data:image/jpeg;base64," + message.data;
+                canvas.hidden = true;
+                image.hidden = false;
                 if (status.value === "Opening interactive view…") status.value = "";
+                break;
+              case "video-unavailable":
+                videoEnabled = false;
+                if (rendering.value === "stream" && message.version === streamVersion) status.value = message.text;
                 break;
               case "snapshot":
                 if (rendering.value !== "read" || message.requestID !== snapshotRequest) break;
@@ -325,7 +375,7 @@ export function mount(host: HTMLElement): AppInstance {
 
   function pointer(event: MouseEvent, type: string, add: object = {}) {
     if (!frameWidth || !frameHeight) return;
-    const bounds = image.getBoundingClientRect();
+    const bounds = pixels.getBoundingClientRect();
     const scale = Math.min(bounds.width / frameWidth, bounds.height / frameHeight);
     if (!scale) return;
     const x = (event.clientX - bounds.left - (bounds.width - frameWidth * scale) / 2) / scale;
@@ -335,26 +385,26 @@ export function mount(host: HTMLElement): AppInstance {
       buttons: event.buttons, clickCount: event.detail, modifiers: modifiers(event), ...add });
   }
 
-  image.addEventListener("pointerdown", (event) => {
-    image.focus();
-    image.setPointerCapture(event.pointerId);
+  pixels.addEventListener("pointerdown", (event) => {
+    pixels.focus();
+    pixels.setPointerCapture(event.pointerId);
     pointer(event, "mousePressed", { clickCount: Math.max(1, event.detail) });
   });
-  image.addEventListener("pointerup", (event) => pointer(event, "mouseReleased", { clickCount: Math.max(1, event.detail) }));
-  image.addEventListener("pointermove", (event) => {
+  pixels.addEventListener("pointerup", (event) => pointer(event, "mouseReleased", { clickCount: Math.max(1, event.detail) }));
+  pixels.addEventListener("pointermove", (event) => {
     window.cancelAnimationFrame(pointerFrame);
     pointerFrame = window.requestAnimationFrame(() => {
       if ((writer?.desiredSize ?? 0) > 0) pointer(event, "mouseMoved");
     });
   });
-  image.addEventListener("wheel", (event) => {
+  pixels.addEventListener("wheel", (event) => {
     event.preventDefault();
-    const scale = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16 : event.deltaMode === WheelEvent.DOM_DELTA_PAGE ? image.clientHeight : 1;
+    const scale = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16 : event.deltaMode === WheelEvent.DOM_DELTA_PAGE ? pixels.clientHeight : 1;
     pointer(event, "mouseWheel", { deltaX: event.deltaX * scale, deltaY: event.deltaY * scale });
   }, { passive: false });
-  image.addEventListener("contextmenu", (event) => event.preventDefault());
+  pixels.addEventListener("contextmenu", (event) => event.preventDefault());
   for (const type of ["keydown", "keyup"] as const) {
-    image.addEventListener(type, (event) => {
+    pixels.addEventListener(type, (event) => {
       if (event.key === "F6") {
         event.preventDefault();
         addressField?.focus();

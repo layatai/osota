@@ -56,6 +56,16 @@ func serveBrowserRenderer(server *webtransport.Server) http.HandlerFunc {
 			return
 		}
 		defer stream.Close()
-		_ = browser.Render(session.Context(), stream)
+		var open browser.OpenVideoStream
+		if r.URL.Query().Get("video") == "vp8" {
+			open = func(ctx context.Context) (browser.VideoStream, func(), error) {
+				media, err := session.OpenUniStreamSync(ctx)
+				if err != nil {
+					return nil, nil, err
+				}
+				return media, func() { media.CancelWrite(0) }, nil
+			}
+		}
+		_ = browser.Render(session.Context(), stream, open)
 	}
 }

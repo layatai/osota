@@ -42,7 +42,9 @@ Chrome renders the page while Osota relays its same-origin requests through the 
 
 The relay stores HTTP cookies on the server, keeps them separate by upstream site, and disables service workers. Use **Interactive** for apps that depend on JavaScript-managed browser cookies or service workers.
 
-**Reader** sends a sanitized HTML snapshot from Chromium for Chrome to display as selectable text. It preserves headings, lists, tables, and code. The snapshot blocks scripts, forms, and external resources. Choose **Refresh snapshot** to capture the current page again, or **Interactive** to resume the same Chromium tab. The renderer handles input while sending JPEGs over QUIC and keeps only the latest pending frame.
+**Reader** sends a sanitized HTML snapshot from Chromium for Chrome to display as selectable text. It preserves headings, lists, tables, and code. The snapshot blocks scripts, forms, and external resources. Choose **Refresh snapshot** to capture the current page again, or **Interactive** to resume the same Chromium tab.
+
+Interactive uses VP8 video on a separate QUIC stream from keyboard and pointer input. Install FFmpeg with the `libvpx` encoder on the Linux server for video. Chrome decodes VP8 with WebCodecs. Osota uses image streaming when either side lacks video support.
 
 Choose **HTML** for an app that works with basic links, buttons, and forms. Osota renders those controls directly in its Browser window. Chromium keeps the site's scripts, cookies, and network requests on the Linux server, and Osota forwards your actions to that tab. Osota switches to **Interactive** in the same tab when HTML would omit large media or truncate a complex page. You can also select **Interactive** to see the site's full layout.
 
