@@ -1,14 +1,15 @@
 import { element, json, previewTransportOptions, request, type AppInstance } from "../shared";
 import { Button, HStack, Image, mount as mountView, state, Text, TextField, VStack } from "../ui";
-import { receiveBrowserVideo } from "./browser-video";
+import { browserDOM } from "./browser-dom";
+import { receiveBrowserMedia } from "./browser-video";
 
 type Route = { address: string; url: string };
-type RenderMode = "stream" | "read";
+type RenderMode = "dom" | "stream" | "read";
 type RenderMessage =
   | { type: "ready" }
   | { type: "error" | "location"; text: string }
   | { type: "snapshot" | "snapshot-error"; text: string; requestID: number }
-  | { type: "video-unavailable"; text: string; version: number }
+  | { type: "video-unavailable" | "dom-error"; text: string; version: number }
   | { type: "frame"; data: string; width: number; height: number; version?: number };
 
 const readerDocument = `<!doctype html><html lang="en"><meta charset="utf-8">
@@ -66,6 +67,8 @@ export function mount(host: HTMLElement): AppInstance {
   let ready = false;
   let snapshotRequest = 0;
   let streamVersion = 0;
+  let domFailures = 0;
+  let domFailed = false;
   let videoEnabled = false;
   let writer: WritableStreamDefaultWriter<Uint8Array> | undefined;
   let pendingAddress = "";
@@ -75,6 +78,29 @@ export function mount(host: HTMLElement): AppInstance {
   let pointerFrame = 0;
   let addressField: HTMLElement | undefined;
   const encoder = new TextEncoder();
+  const dom = browserDOM({
+    accepts: (version) => rendering.value === "dom" && version === streamVersion,
+    draw(width, height) {
+      frameWidth = width;
+      frameHeight = height;
+      layoutDOM();
+      dom.frame.hidden = false;
+      domFailed = false;
+      domFailures = 0;
+      if (status.value === "Opening interactive view…" || status.value.startsWith("Could not stream this page")) status.value = "";
+    },
+    failed(version, generation) {
+      if (domFailed) return;
+      if (++domFailures > 2) {
+        status.value = "The DOM stream disconnected. Reload or switch to Video.";
+        return;
+      }
+      send({ type: "dom-resync", version, generation });
+    },
+    ownsFocus: () => document.activeElement === pixels || document.activeElement === dom.frame,
+    key: renderKey,
+  });
+  pixels.append(dom.frame);
 
   function send(command: object) {
     if (!writer || writer.desiredSize === null) return;
@@ -84,6 +110,15 @@ export function mount(host: HTMLElement): AppInstance {
   function resize() {
     const { clientWidth: width, clientHeight: height } = viewport;
     if (width && height) send({ type: "resize", width, height });
+    if (rendering.value === "dom") layoutDOM();
+  }
+
+  function layoutDOM() {
+    if (!frameWidth || !frameHeight) return;
+    const scale = Math.min(pixels.clientWidth / frameWidth, pixels.clientHeight / frameHeight);
+    dom.frame.style.width = `${frameWidth}px`;
+    dom.frame.style.height = `${frameHeight}px`;
+    dom.frame.style.scale = String(scale);
   }
 
   const observer = new ResizeObserver(() => {
@@ -101,6 +136,7 @@ export function mount(host: HTMLElement): AppInstance {
     renderConnection = undefined;
     pixels.hidden = true;
     clearVideo();
+    dom.clear();
     clearReader();
   }
 
@@ -108,6 +144,7 @@ export function mount(host: HTMLElement): AppInstance {
     if (!value.trim()) return;
     if (rendering.value) {
       pendingAddress = value;
+      domFailed = false;
       if (ready) {
         if (rendering.value === "read") readSnapshot(value);
         else send({ type: "navigate", address: value });
@@ -196,14 +233,17 @@ export function mount(host: HTMLElement): AppInstance {
   }
 
   function displayRenderMode(mode: RenderMode, destination?: string) {
-    pixels.hidden = mode !== "stream";
+    pixels.hidden = mode === "read";
     clearVideo();
+    dom.clear();
+    domFailed = false;
+    domFailures = 0;
     if (mode === "read") {
       readSnapshot(destination);
     } else {
       clearReader();
       status.value = "Opening interactive view…";
-      send({ type: "stream", address: destination, version: streamVersion });
+      send({ type: mode, address: destination, version: streamVersion });
     }
   }
 
@@ -245,12 +285,13 @@ export function mount(host: HTMLElement): AppInstance {
       const stream = await connection.createBidirectionalStream();
       if (disposed || attempt !== renderAttempt) return;
       writer = stream.writable.getWriter();
-      if (videoEnabled && paint) {
+      {
         const accepts = (version: number) => renderConnection === current && rendering.value === "stream" &&
-          videoEnabled && version === streamVersion;
-        void receiveBrowserVideo(current, {
+          videoEnabled && !!paint && version === streamVersion;
+        void receiveBrowserMedia(current, {
           accepts,
           draw(frame, size) {
+            if (!paint) return;
             if (canvas.width !== frame.displayWidth || canvas.height !== frame.displayHeight) {
               canvas.width = frame.displayWidth;
               canvas.height = frame.displayHeight;
@@ -268,7 +309,7 @@ export function mount(host: HTMLElement): AppInstance {
               send({ type: "video-fallback", version });
             }
           },
-        }).catch(() => {});
+        }, (read, reader) => renderConnection === current ? dom.receive(read, reader) : Promise.resolve()).catch(() => {});
       }
       const reader = stream.readable.pipeThrough(new TextDecoderStream()).getReader();
       let buffer = "";
@@ -304,6 +345,12 @@ export function mount(host: HTMLElement): AppInstance {
               case "video-unavailable":
                 videoEnabled = false;
                 if (rendering.value === "stream" && message.version === streamVersion) status.value = message.text;
+                break;
+              case "dom-error":
+                if (rendering.value === "dom" && message.version === streamVersion) {
+                  domFailed = true;
+                  status.value = message.text;
+                }
                 break;
               case "snapshot":
                 if (rendering.value !== "read" || message.requestID !== snapshotRequest) break;
@@ -374,26 +421,37 @@ export function mount(host: HTMLElement): AppInstance {
     pointer(event, "mouseWheel", { deltaX: event.deltaX * scale, deltaY: event.deltaY * scale });
   }, { passive: false });
   pixels.addEventListener("contextmenu", (event) => event.preventDefault());
-  for (const type of ["keydown", "keyup"] as const) {
-    pixels.addEventListener(type, (event) => {
-      if (event.key === "F6") {
-        event.preventDefault();
-        addressField?.focus();
-        return;
-      }
+  function renderKey(event: KeyboardEvent) {
+    if (event.key === "F6") {
       event.preventDefault();
-      const text = type === "keydown" && event.key.length === 1 && !event.metaKey && !event.ctrlKey ? event.key : "";
-      send({ type: "key", event: type === "keyup" ? "keyUp" : text ? "keyDown" : "rawKeyDown", text,
-        key: event.key, code: event.code, keyCode: event.keyCode, modifiers: modifiers(event) });
-    });
+      addressField?.focus();
+      return;
+    }
+    event.preventDefault();
+    let text = "";
+    if (event.type === "keydown" && !event.metaKey && !event.ctrlKey) {
+      if (event.key === "Enter") text = "\r";
+      else if ([...event.key].length === 1) text = event.key;
+    }
+    send({ type: "key", event: event.type === "keyup" ? "keyUp" : text ? "keyDown" : "rawKeyDown", text,
+      key: event.key, code: event.code, keyCode: event.keyCode, modifiers: modifiers(event) });
   }
+  pixels.addEventListener("keydown", renderKey);
+  pixels.addEventListener("keyup", renderKey);
 
   function reload() {
     if (rendering.value === "read") {
       if (ready) readSnapshot();
       return;
     }
-    if (rendering.value) send({ type: "reload" });
+    if (rendering.value) {
+      domFailed = false;
+      if (rendering.value === "dom") {
+        domFailures = 0;
+        status.value = "Opening interactive view…";
+      }
+      send({ type: "reload" });
+    }
     else if (activeRoute.value) iframe.src = activeRoute.value.url;
   }
 
@@ -439,7 +497,9 @@ export function mount(host: HTMLElement): AppInstance {
             .disabled(() => !address.value.trim()),
           modeButton("html", "HTML", "HTML view", "chevron.left.forwardslash.chevron.right", () => selectFrameMode(true))
             .disabled(() => !address.value.trim()),
-          modeButton("stream", "Interactive", "Render on Dellom", "desktopcomputer", () => { void renderOnServer("stream"); })
+          modeButton("dom", "Interactive", "Interactive DOM streaming", "desktopcomputer", () => { void renderOnServer("dom"); })
+            .disabled(() => !address.value.trim()),
+          modeButton("stream", "Video", "Video streaming", "play.rectangle", () => { void renderOnServer("stream"); })
             .disabled(() => !address.value.trim()),
         ).className("browser-mode-group").attribute("role", "group").accessibilityLabel("Page display"),
         tool("Open in Chrome", "arrow.up.right", () => {

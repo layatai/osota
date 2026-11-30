@@ -4,6 +4,7 @@ type VideoCallbacks = {
   draw(frame: VideoFrame, size: Dimensions): void;
   failed(version: number): void;
 };
+export type ReadMediaBytes = ReturnType<typeof videoBytes>;
 
 export function videoBytes(reader: ReadableStreamDefaultReader<Uint8Array>) {
   let chunk: Uint8Array | undefined;
@@ -30,7 +31,8 @@ export function videoBytes(reader: ReadableStreamDefaultReader<Uint8Array>) {
   };
 }
 
-export async function receiveBrowserVideo(transport: WebTransport, callbacks: VideoCallbacks) {
+export async function receiveBrowserMedia(transport: WebTransport, callbacks: VideoCallbacks,
+  receiveDOM: (read: ReadMediaBytes, reader: ReadableStreamDefaultReader<Uint8Array>) => Promise<void>) {
   const incoming = transport.incomingUnidirectionalStreams.getReader();
   let latestSequence = 0;
   let attached: ReadableStreamDefaultReader<Uint8Array> | undefined;
@@ -40,12 +42,18 @@ export async function receiveBrowserVideo(transport: WebTransport, callbacks: Vi
     const read = videoBytes(reader);
     let decoder: VideoDecoder | undefined;
     try {
-      const prefix = await read(16);
+      const kind = await read(4);
+      if (!kind) return;
+      const version = new DataView(kind.buffer).getUint32(0);
+      if (version === 0x4f444f4d) {
+        await receiveDOM(read, reader);
+        return;
+      }
+      const prefix = await read(12);
       if (!prefix) return;
       const metadata = new DataView(prefix.buffer);
-      const version = metadata.getUint32(0);
-      const sequence = metadata.getUint32(4);
-      const size = { width: metadata.getUint32(8), height: metadata.getUint32(12) };
+      const sequence = metadata.getUint32(0);
+      const size = { width: metadata.getUint32(4), height: metadata.getUint32(8) };
       if (!callbacks.accepts(version) || sequence <= latestSequence || !size.width || !size.height) return;
       latestSequence = sequence;
       if (attached) void attached.cancel().catch(() => {});

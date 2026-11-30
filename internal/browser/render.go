@@ -23,6 +23,7 @@ type renderInput struct {
 	Type                            string
 	RequestID                       int
 	Version                         uint32
+	Generation                      uint32
 	Address, Event, Key, Code, Text string
 	Button                          input.MouseButton
 	X, Y, DeltaX, DeltaY            float64
@@ -40,12 +41,18 @@ type renderOutput struct {
 	Height    float64 `json:"height,omitempty"`
 }
 
+type wheelInput struct {
+	input.DispatchMouseEventParams
+	DeltaX float64 `json:"deltaX"`
+	DeltaY float64 `json:"deltaY"`
+}
+
 type RenderStream interface {
 	io.ReadWriter
 	SetWriteDeadline(time.Time) error
 }
 
-func Render(ctx context.Context, stream RenderStream, openVideo OpenVideoStream) error {
+func Render(ctx context.Context, stream RenderStream, openMedia OpenVideoStream, videoSupported bool) error {
 	output := json.NewEncoder(stream)
 	output.SetEscapeHTML(false)
 	write := func(message renderOutput) error {
@@ -90,8 +97,30 @@ func Render(ctx context.Context, stream RenderStream, openVideo OpenVideoStream)
 		return err
 	}
 	commands := readRenderInput(chrome, stream)
+	var openVideo OpenVideoStream
+	if videoSupported {
+		openVideo = openMedia
+	}
 	screencasting := false
+	domMode := false
+	var dom *domStream
+	var domDone <-chan error
+	var domGeneration uint32
 	var streamVersion uint32
+	stopDOM := func() {
+		if dom != nil {
+			dom.stop()
+			<-dom.finished
+			dom, domDone = nil, nil
+		}
+	}
+	defer stopDOM()
+	startDOM := func() {
+		stopDOM()
+		domGeneration++
+		dom = startDOMStream(chrome, openMedia, streamVersion, domGeneration)
+		domDone = dom.result
+	}
 	var order frameOrder
 	var width, height float64
 	var sequence uint32
@@ -145,12 +174,34 @@ func Render(ctx context.Context, stream RenderStream, openVideo OpenVideoStream)
 		default:
 		}
 	}
+	stopScreencast := func(ctx context.Context) error {
+		stopVideo()
+		latest = renderOutput{}
+		if screencasting {
+			if _, err := chromedp.Call(ctx, page.StopScreencast, cdp.Empty{}); err != nil {
+				return err
+			}
+			screencasting = false
+		}
+		select {
+		case <-videoQueue:
+		default:
+		}
+		return nil
+	}
 	for {
 		select {
 		case <-chrome.Done():
 			return chrome.Err()
 		case err := <-writerDone:
 			return err
+		case err := <-domDone:
+			stopDOM()
+			if err != nil {
+				if err := send(renderOutput{Type: "dom-error", Version: streamVersion, Text: "Could not stream this page’s DOM. Switch to Video to continue."}); err != nil {
+					return err
+				}
+			}
 		case <-videoDone:
 			if err := useJPEG(); err != nil {
 				return err
@@ -163,6 +214,12 @@ func Render(ctx context.Context, stream RenderStream, openVideo OpenVideoStream)
 			if !ok {
 				return nil
 			}
+			if command.Type == "dom-resync" {
+				if domMode && command.Version == streamVersion && command.Generation == domGeneration {
+					startDOM()
+				}
+				continue
+			}
 			commandCtx, cancel := context.WithTimeout(chrome, 10*time.Second)
 			if command.Type == "video-fallback" {
 				cancel()
@@ -174,23 +231,18 @@ func Render(ctx context.Context, stream RenderStream, openVideo OpenVideoStream)
 				continue
 			}
 			switch command.Type {
-			case "read", "stream", "navigate", "reload", "resize":
+			case "read", "stream", "dom", "navigate", "reload", "resize":
 				resetViewport()
 			}
-			if command.Type == "read" {
-				stopVideo()
-				latest = renderOutput{}
-				if screencasting {
-					if _, err := chromedp.Call(commandCtx, page.StopScreencast, cdp.Empty{}); err != nil {
-						cancel()
-						return err
-					}
-					screencasting = false
-					select {
-					case <-videoQueue:
-					default:
-					}
+			if command.Type == "read" || command.Type == "dom" {
+				if err := stopScreencast(commandCtx); err != nil {
+					cancel()
+					return err
 				}
+			}
+			if command.Type == "read" {
+				domMode = false
+				stopDOM()
 				message := renderOutput{Type: "snapshot", RequestID: command.RequestID}
 				text, err := readerSnapshot(commandCtx, command.Address)
 				cancel()
@@ -205,11 +257,17 @@ func Render(ctx context.Context, stream RenderStream, openVideo OpenVideoStream)
 				continue
 			}
 			if command.Type == "stream" {
+				domMode = false
+				stopDOM()
 				stopVideo()
 				latest = renderOutput{}
 				streamVersion = command.Version
 			}
-			if (command.Type == "stream" || command.Type == "navigate") && !screencasting {
+			if command.Type == "dom" {
+				domMode = true
+				streamVersion = command.Version
+			}
+			if !domMode && (command.Type == "stream" || command.Type == "navigate") && !screencasting {
 				quality := int64(72)
 				capture := page.StartScreencastParams{
 					Format: page.StartScreencastFormatJpeg, Quality: &quality, MaxWidth: 1600, MaxHeight: 1000,
@@ -225,6 +283,9 @@ func Render(ctx context.Context, stream RenderStream, openVideo OpenVideoStream)
 			}
 			err := handleRenderInput(commandCtx, command)
 			cancel()
+			if command.Type == "dom" || (domMode && command.Type == "navigate" && dom == nil) {
+				startDOM()
+			}
 			if err == nil && screencasting && command.Type == "mouse" && command.Event == "mouseReleased" &&
 				command.Button == input.MouseButtonLeft && width > 0 && height > 0 {
 				replaceLatest(clickRequests, clickCaptureRequest{epoch: order.epoch, width: width, height: height, version: streamVersion})
@@ -270,6 +331,9 @@ func Render(ctx context.Context, stream RenderStream, openVideo OpenVideoStream)
 			var nav page.EventFrameNavigated
 			if json.Unmarshal(raw, &nav) == nil && nav.Frame != nil && nav.Frame.ParentID == "" && nav.Frame.UnreachableURL == "" {
 				resetViewport()
+				if domMode {
+					startDOM()
+				}
 				if url, err := address(nav.Frame.URL + nav.Frame.URLFragment); err == nil {
 					if err := send(renderOutput{Type: "location", Text: url}); err != nil {
 						return err
@@ -336,7 +400,7 @@ func readRenderInput(ctx context.Context, stream io.Reader) <-chan renderInput {
 
 func handleRenderInput(ctx context.Context, command renderInput) error {
 	switch command.Type {
-	case "navigate", "stream":
+	case "navigate", "stream", "dom":
 		if command.Address == "" {
 			return nil
 		}
@@ -364,10 +428,17 @@ func handleRenderInput(ctx context.Context, command renderInput) error {
 			WindowsVirtualKeyCode: command.KeyCode, Modifiers: command.Modifiers,
 		})
 	case "mouse":
-		_, _ = chromedp.Call(ctx, input.DispatchMouseEvent, input.DispatchMouseEventParams{
+		mouse := input.DispatchMouseEventParams{
 			Type: input.DispatchMouseEventType(command.Event), X: command.X, Y: command.Y, Button: command.Button,
-			Buttons: command.Buttons, ClickCount: command.ClickCount, Modifiers: command.Modifiers, DeltaX: command.DeltaX, DeltaY: command.DeltaY,
-		})
+			Buttons: command.Buttons, ClickCount: command.ClickCount, Modifiers: command.Modifiers,
+		}
+		if mouse.Type == input.DispatchMouseEventTypeMouseWheel {
+			// Chromium requires both deltas, including the zero component of a single-axis wheel event.
+			wheel := cdp.Command[wheelInput, cdp.Empty]{Method: input.CommandDispatchMouseEvent}
+			_, err := chromedp.Call(ctx, wheel, wheelInput{mouse, command.DeltaX, command.DeltaY})
+			return err
+		}
+		_, _ = chromedp.Call(ctx, input.DispatchMouseEvent, mouse)
 	case "focus":
 		_, _ = chromedp.Call(ctx, page.BringToFront, cdp.Empty{})
 	}
