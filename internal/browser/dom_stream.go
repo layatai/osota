@@ -25,9 +25,10 @@ import (
 var domCapture string
 
 const (
-	maxDOMPacket   = 8 << 20
-	maxDOMAssets   = 4 << 20
-	maxDOMResource = 768 << 10
+	maxDOMPacket     = 8 << 20
+	maxDOMAssets     = 4 << 20
+	maxDOMResource   = 768 << 10
+	maxDOMImageBatch = 192 << 10
 )
 
 type domResources struct {
@@ -99,23 +100,57 @@ func streamDOM(ctx, chrome context.Context, open OpenVideoStream, version, gener
 	ticker := time.NewTicker(33 * time.Millisecond)
 	defer ticker.Stop()
 	resources := domResources{sent: make(map[string]bool)}
+	images := make(map[string]string)
+	send := func(update json.RawMessage, assets map[string]string) error {
+		payload, err := json.Marshal(struct {
+			Update json.RawMessage   `json:"update,omitempty"`
+			Assets map[string]string `json:"assets,omitempty"`
+		}{update, assets})
+		if err != nil || len(payload) > maxDOMPacket {
+			return errors.New("DOM snapshot exceeds the display limit")
+		}
+		sequence++
+		return writeDOMPacket(writer, zip, &compressed, sequence, payload)
+	}
 	for {
 		capture, cancel := context.WithTimeout(ctx, 2*time.Second)
 		update, err := chromedp.Run(capture, chromedp.Evaluate[[]byte]("globalThis.osotaDOM.read()", opt))
 		if err == nil && len(update) != 0 && !bytes.Equal(update, []byte("null")) {
-			var payload []byte
-			payload, err = domPayload(capture, frame, update, &resources)
-			if err == nil {
-				sequence++
-				if err := writeDOMPacket(writer, zip, &compressed, sequence, payload); err != nil {
-					cancel()
-					return nil
+			var batch struct {
+				Resources map[string]string `json:"resources"`
+			}
+			if len(update) > maxDOMPacket || json.Unmarshal(update, &batch) != nil {
+				cancel()
+				return errors.New("DOM snapshot exceeds the display limit")
+			}
+			for url, kind := range batch.Resources {
+				if kind == "img" {
+					if len(images) < 2048 && !resources.sent[url] {
+						images[url] = kind
+					}
+					delete(batch.Resources, url)
 				}
+			}
+			styles := resources.load(capture, frame, batch.Resources, network.ResourceTypeStylesheet, maxDOMPacket-len(update)-4096)
+			if err := send(update, styles); err != nil {
+				cancel()
+				return nil
 			}
 		}
 		cancel()
 		if err != nil {
 			return err
+		}
+		if len(images) != 0 {
+			// Keep image copies out of the critical path for DOM, focus and scroll updates.
+			assetCtx, cancelAssets := context.WithTimeout(ctx, 50*time.Millisecond)
+			assets := resources.load(assetCtx, frame, images, network.ResourceTypeImage, maxDOMImageBatch)
+			cancelAssets()
+			if len(assets) != 0 {
+				if err := send(nil, assets); err != nil {
+					return nil
+				}
+			}
 		}
 		select {
 		case <-ctx.Done():
@@ -125,81 +160,77 @@ func streamDOM(ctx, chrome context.Context, open OpenVideoStream, version, gener
 	}
 }
 
-func domPayload(ctx context.Context, frame cdp.FrameID, update []byte, resources *domResources) ([]byte, error) {
-	if len(update) > maxDOMPacket {
-		return nil, errors.New("DOM snapshot exceeds the display limit")
-	}
-	var batch struct {
-		Root      int               `json:"root"`
-		Resources map[string]string `json:"resources"`
-	}
-	if err := json.Unmarshal(update, &batch); err != nil {
-		return nil, err
-	}
-	if batch.Root != 0 {
-		clear(resources.sent)
-		resources.bytes = 0
-	}
-	budget := min(maxDOMPacket-len(update)-4096, maxDOMAssets-resources.bytes)
-	assets := resources.load(ctx, frame, batch.Resources, budget)
-	payload, err := json.Marshal(struct {
-		Update json.RawMessage   `json:"update"`
-		Assets map[string]string `json:"assets,omitempty"`
-	}{update, assets})
-	if len(payload) > maxDOMPacket {
-		return nil, errors.New("DOM snapshot exceeds the display limit")
-	}
-	return payload, err
-}
-
-func (cache *domResources) load(ctx context.Context, frame cdp.FrameID, requested map[string]string, budget int) map[string]string {
-	if budget <= 0 || len(cache.sent) >= 2048 {
+func (cache *domResources) load(ctx context.Context, frame cdp.FrameID, requested map[string]string, kind network.ResourceType, budget int) map[string]string {
+	if budget <= 0 || cache.bytes >= maxDOMAssets || len(cache.sent) >= 2048 {
+		clear(requested)
 		return nil
 	}
-	var pending bool
 	for url := range requested {
-		if !cache.sent[url] {
-			pending = true
-			break
+		if cache.sent[url] {
+			delete(requested, url)
 		}
 	}
-	if !pending {
+	if len(requested) == 0 {
 		return nil
 	}
-	// Only copy images and stylesheets already loaded by this Chromium frame.
+	// Only copy resources already loaded by this Chromium frame.
 	tree, err := chromedp.Call(ctx, page.GetResourceTree, cdp.Empty{})
 	if err != nil || tree.FrameTree == nil || tree.FrameTree.Frame == nil || tree.FrameTree.Frame.ID != frame {
 		return nil
 	}
 	assets := make(map[string]string)
-	for _, kind := range []network.ResourceType{network.ResourceTypeStylesheet, network.ResourceTypeImage} {
-		for _, listed := range tree.FrameTree.Resources {
-			if budget <= 0 || len(cache.sent) >= 2048 {
+	attempts := 0
+	for _, listed := range tree.FrameTree.Resources {
+		url := listed.URL
+		if requested[url] == "" || listed.Type != kind || listed.Failed || listed.Canceled || listed.ContentSize > maxDOMResource {
+			continue
+		}
+		if kind == network.ResourceTypeImage && (attempts == 4 || budget <= 0 || ctx.Err() != nil) {
+			return assets
+		}
+		delete(requested, url)
+		attempts++
+		resource, err := chromedp.Call(ctx, page.GetResourceContent, page.GetResourceContentParams{FrameID: frame, URL: url})
+		if err != nil || len(resource.Content) == 0 || len(resource.Content) > maxDOMResource {
+			continue
+		}
+		value := string(resource.Content)
+		if kind == network.ResourceTypeImage {
+			value = domImageData(resource.Content, listed.MimeType)
+		}
+		size := len(value) + len(url)
+		if value == "" || size > maxDOMAssets-cache.bytes || len(cache.sent) >= 2048 {
+			continue
+		}
+		if size > budget && (kind != network.ResourceTypeImage || len(assets) > 0) {
+			if kind == network.ResourceTypeImage {
+				requested[url] = "img"
 				return assets
 			}
-			url := listed.URL
-			if requested[url] == "" || listed.Type != kind || listed.Failed || listed.Canceled || listed.ContentSize > maxDOMResource || cache.sent[url] {
-				continue
-			}
-			resource, err := chromedp.Call(ctx, page.GetResourceContent, page.GetResourceContentParams{FrameID: frame, URL: url})
-			if err != nil || len(resource.Content) == 0 || len(resource.Content) > maxDOMResource {
-				continue
-			}
-			var value string
-			if kind == network.ResourceTypeStylesheet {
-				value = string(resource.Content)
-			} else if contentType := http.DetectContentType(resource.Content); strings.HasPrefix(contentType, "image/") {
-				value = "data:" + contentType + ";base64," + base64.StdEncoding.EncodeToString(resource.Content)
-			}
-			if size := len(value) + len(url); value != "" && size <= budget {
-				assets[url] = value
-				cache.sent[url] = true
-				cache.bytes += size
-				budget -= size
-			}
+			continue
+		}
+		assets[url] = value
+		cache.sent[url] = true
+		cache.bytes += size
+		budget -= size
+	}
+	// A later load event queues resources that were not available yet.
+	clear(requested)
+	return assets
+}
+
+func domImageData(content []byte, mimeType string) string {
+	kind := http.DetectContentType(content)
+	if !strings.HasPrefix(kind, "image/") {
+		// SVG is served only as an img source, never inserted into the display DOM.
+		switch mimeType {
+		case "image/svg+xml", "image/avif":
+			kind = mimeType
+		default:
+			return ""
 		}
 	}
-	return assets
+	return "data:" + kind + ";base64," + base64.StdEncoding.EncodeToString(content)
 }
 
 func writeDOMPacket(w io.Writer, zip *gzip.Writer, compressed *bytes.Buffer, sequence uint32, payload []byte) error {

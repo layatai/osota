@@ -23,6 +23,18 @@ func TestWheelInputKeepsZeroDelta(t *testing.T) {
 	}
 }
 
+func TestDOMImageData(t *testing.T) {
+	for _, test := range []struct{ body, mime, want string }{
+		{`<svg/>`, "image/svg+xml", "data:image/svg+xml;base64,PHN2Zy8+"},
+		{`<html/>`, "text/html", ""},
+		{"GIF89a", "application/octet-stream", "data:image/gif;base64,R0lGODlh"},
+	} {
+		if got := domImageData([]byte(test.body), test.mime); got != test.want {
+			t.Errorf("domImageData for %s = %q, want %q", test.mime, got, test.want)
+		}
+	}
+}
+
 func TestDOMPacketsCompressIndependently(t *testing.T) {
 	var wire, compressed bytes.Buffer
 	zip, err := gzip.NewWriterLevel(&compressed, gzip.BestSpeed)

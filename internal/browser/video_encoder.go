@@ -39,7 +39,7 @@ func startBrowserEncoder(ctx context.Context, open OpenVideoStream, first render
 }
 
 func videoDimensions(width, height float64) (int, int) {
-	scale := min(1, 1024/width, 640/height)
+	scale := min(1, maxViewportWidth/width, maxViewportHeight/height)
 	return max(2, int(math.Floor(width*scale/2))*2), max(2, int(math.Floor(height*scale/2))*2)
 }
 
@@ -47,13 +47,13 @@ func encodeBrowserVideo(ctx context.Context, open OpenVideoStream, first renderO
 	processCtx, stopProcess := context.WithCancel(ctx)
 	defer stopProcess()
 	width, height := videoDimensions(first.Width, first.Height)
-	filter := fmt.Sprintf("scale=%d:%d:flags=fast_bilinear", width, height)
+	filter := fmt.Sprintf("scale=%d:%d", width, height)
 	cmd := exec.CommandContext(processCtx, "ffmpeg",
 		"-hide_banner", "-loglevel", "error", "-nostdin",
 		"-analyzeduration", "0", "-probesize", "32", "-f", "mpjpeg", "-r", "30", "-i", "pipe:0",
 		"-filter_threads", "1", "-vf", filter, "-pix_fmt", "yuv420p",
 		"-c:v", "libvpx", "-deadline", "realtime", "-cpu-used", "8", "-threads", "2",
-		"-lag-in-frames", "0", "-auto-alt-ref", "0", "-g", "30", "-crf", "30", "-b:v", "1M",
+		"-lag-in-frames", "0", "-auto-alt-ref", "0", "-g", "30", "-crf", "22", "-b:v", "3M",
 		"-flush_packets", "1", "-f", "ivf", "pipe:1",
 	)
 	input, err := cmd.StdinPipe()

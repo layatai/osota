@@ -30,3 +30,9 @@ test("reads compressed DOM packets across stream chunks and detects missing delt
   await expect(readDOMPacket(packet(bytes, 3), 2)).rejects.toThrow("Invalid DOM packet");
   await expect(readDOMPacket(packet(compressed, 1, bytes.length - 1), 1)).rejects.toThrow("expands past");
 });
+
+test("reads an image-only packet after the layout snapshot", async () => {
+  const images = { assets: { "https://example.test/logo.svg": "data:image/svg+xml;base64,PHN2Zy8+" } };
+  const bytes = new TextEncoder().encode(JSON.stringify(images));
+  expect(await readDOMPacket(packet(bytes, 2), 2)).toEqual(images);
+});

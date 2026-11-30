@@ -39,7 +39,7 @@ func (order *frameOrder) accept(epoch uint64, capturedAt int64) bool {
 }
 
 func captureClickFrames(chrome context.Context, requests <-chan clickCaptureRequest, results chan<- clickCaptureResult) {
-	quality, fast := int64(60), true
+	quality, fast := int64(frameJPEGQuality), true
 	for {
 		select {
 		case <-chrome.Done():

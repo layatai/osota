@@ -6,7 +6,7 @@ const blocked = new Set(["animate", "animatemotion", "animatetransform", "base",
   "meta", "noscript", "object", "script", "set", "template", "title"]);
 const blockedAttributes = new Set(["action", "autofocus", "background", "data", "download", "formaction", "href", "ping",
   "poster", "src", "srcdoc", "srcset", "target", "xlink:href"]);
-const imageData = /^data:image\/(?:png|jpeg|gif|webp|avif|bmp|x-icon|vnd\.microsoft\.icon);base64,/i;
+const imageData = /^data:image\/(?:png|jpeg|gif|webp|avif|bmp|svg\+xml|x-icon|vnd\.microsoft\.icon);base64,/i;
 
 type NodeRecord = {
   id: number;
@@ -20,7 +20,7 @@ type NodeRecord = {
   scroll?: [number, number];
 };
 type DOMPacket = {
-  update: { root?: number; nodes: NodeRecord[]; view: [number, number, number, number]; focus: [number, number | null, number | null] };
+  update?: { root?: number; nodes: NodeRecord[]; view: [number, number, number, number]; focus: [number, number | null, number | null] };
   assets?: Record<string, string>;
 };
 
@@ -89,10 +89,38 @@ export function browserDOM(callbacks: {
   const nodes = new Map<number, Node>();
   const ids = new WeakMap<Node, number>();
   const assets = new Map<string, string>();
+  const assetUsers = new Map<string, Set<Element>>();
+  const elementAssets = new WeakMap<Element, string>();
   const scrolled = new WeakSet<Node>();
   let generation = 0;
   let attached: ReadableStreamDefaultReader<Uint8Array> | undefined;
   let pageScroll: [number, number] | undefined;
+
+  function applyAsset(element: Element, asset?: string) {
+    const content = asset ? assets.get(asset) ?? asset : "";
+    if (element.localName === "style") {
+      const css = asset ? assets.get(asset) ?? "" : "";
+      if (element.textContent !== css) element.textContent = css;
+    } else if (imageData.test(content)) {
+      if (element.getAttribute("src") !== content) element.setAttribute("src", content);
+    } else element.removeAttribute("src");
+  }
+
+  function trackAsset(element: Element, asset?: string) {
+    const previous = elementAssets.get(element);
+    if (previous === asset) return;
+    if (previous) {
+      const users = assetUsers.get(previous);
+      users?.delete(element);
+      if (users?.size === 0) assetUsers.delete(previous);
+      elementAssets.delete(element);
+    }
+    if (!asset || assets.has(asset) || imageData.test(asset)) return;
+    let users = assetUsers.get(asset);
+    if (!users) assetUsers.set(asset, users = new Set());
+    users.add(element);
+    elementAssets.set(element, asset);
+  }
 
   function forget(root: Node) {
     const pending = [root];
@@ -100,15 +128,25 @@ export function browserDOM(callbacks: {
       const node = pending.pop()!;
       const id = ids.get(node);
       if (id !== undefined) nodes.delete(id);
+      if (node.nodeType === Node.ELEMENT_NODE) trackAsset(node as Element);
       for (const child of node.childNodes) pending.push(child);
     }
   }
 
   function apply(document: Document, packet: DOMPacket) {
     const { update } = packet;
+    for (const [url, content] of Object.entries(packet.assets ?? {})) {
+      assets.set(url, content);
+      for (const element of assetUsers.get(url) ?? []) {
+        applyAsset(element, url);
+        elementAssets.delete(element);
+      }
+      assetUsers.delete(url);
+    }
+    if (!update) return;
     if (update.root !== undefined) {
       nodes.clear();
-      assets.clear();
+      assetUsers.clear();
       pageScroll = undefined;
       document.body.replaceChildren();
       const anchor = Array.from(document.head.childNodes).find(node => node.nodeType === Node.COMMENT_NODE)!;
@@ -122,7 +160,6 @@ export function browserDOM(callbacks: {
         if (child.tag === "body") nodes.set(child.id, document.body);
       }
     }
-    for (const [url, content] of Object.entries(packet.assets ?? {})) assets.set(url, content);
 
     for (const entry of update.nodes) {
       let node = nodes.get(entry.id);
@@ -143,23 +180,21 @@ export function browserDOM(callbacks: {
       if (node.nodeType !== Node.ELEMENT_NODE) continue;
       const element = node as Element;
       const attrs = entry.attrs ?? {};
+      const icon = entry.svg && element.localName === "use" ? attrs.href ?? attrs["xlink:href"] : undefined;
+      const iconHref = icon && /^#[\w.-]+$/.test(icon) ? icon : undefined;
       for (const { name } of Array.from(element.attributes)) {
-        if (!Object.hasOwn(attrs, name) && (entry.tag !== "img" || name !== "src")) element.removeAttribute(name);
+        if (name === "href" ? !iconHref : !Object.hasOwn(attrs, name) && (entry.tag !== "img" || name !== "src")) {
+          element.removeAttribute(name);
+        }
       }
       for (const [name, value] of Object.entries(attrs)) {
-        if (!/^[a-z_][\w.:-]*$/i.test(name) || /^on/i.test(name) || blockedAttributes.has(name.toLowerCase())) {
-          if (!(entry.svg && element.localName === "use" && name === "href" && /^#[\w.-]+$/.test(value))) continue;
-        }
+        if (!/^[a-z_][\w.:-]*$/i.test(name) || /^on/i.test(name) || blockedAttributes.has(name.toLowerCase())) continue;
         if (element.getAttribute(name) !== value) element.setAttribute(name, value);
       }
-      if (entry.tag === "link") {
-        const content = entry.asset ? assets.get(entry.asset) ?? "" : "";
-        if (element.textContent !== content) element.textContent = content;
-      } else if (entry.tag === "img") {
-        const content = entry.asset ? assets.get(entry.asset) ?? entry.asset : "";
-        if (imageData.test(content)) {
-          if (element.getAttribute("src") !== content) element.setAttribute("src", content);
-        } else element.removeAttribute("src");
+      if (iconHref && element.getAttribute("href") !== iconHref) element.setAttribute("href", iconHref);
+      if (entry.tag === "link" || entry.tag === "img") {
+        trackAsset(element, entry.asset);
+        applyAsset(element, entry.asset);
       }
     }
 
@@ -229,6 +264,7 @@ export function browserDOM(callbacks: {
       void previous?.cancel().catch(() => {});
       nodes.clear();
       assets.clear();
+      assetUsers.clear();
       const document = frame.contentDocument;
       document?.body?.replaceChildren();
     },
@@ -249,7 +285,11 @@ export function browserDOM(callbacks: {
         for (let sequence = 1; current(); sequence++) {
           const packet = await readDOMPacket(read, sequence);
           if (!packet || !current()) break;
-          if (sequence === 1 && !packet.update.root) throw new Error("Missing DOM snapshot");
+          if (sequence === 1) {
+            if (!packet.update?.root) throw new Error("Missing DOM snapshot");
+            assets.clear();
+            assetUsers.clear();
+          }
           apply(document, packet);
         }
       } catch {

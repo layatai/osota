@@ -19,9 +19,14 @@ import (
 	"github.com/chromedp/chromedp"
 )
 
+const (
+	maxViewportWidth  = 1600
+	maxViewportHeight = 1000
+	frameJPEGQuality  = 88
+)
+
 type renderInput struct {
 	Type                            string
-	RequestID                       int
 	Version                         uint32
 	Generation                      uint32
 	Address, Event, Key, Code, Text string
@@ -32,13 +37,12 @@ type renderInput struct {
 }
 
 type renderOutput struct {
-	Type      string  `json:"type"`
-	RequestID int     `json:"requestID,omitempty"`
-	Version   uint32  `json:"version,omitempty"`
-	Text      string  `json:"text,omitempty"`
-	Data      []byte  `json:"data,omitempty"`
-	Width     float64 `json:"width,omitempty"`
-	Height    float64 `json:"height,omitempty"`
+	Type    string  `json:"type"`
+	Version uint32  `json:"version,omitempty"`
+	Text    string  `json:"text,omitempty"`
+	Data    []byte  `json:"data,omitempty"`
+	Width   float64 `json:"width,omitempty"`
+	Height  float64 `json:"height,omitempty"`
 }
 
 type wheelInput struct {
@@ -231,30 +235,14 @@ func Render(ctx context.Context, stream RenderStream, openMedia OpenVideoStream,
 				continue
 			}
 			switch command.Type {
-			case "read", "stream", "dom", "navigate", "reload", "resize":
+			case "stream", "dom", "navigate", "reload", "resize":
 				resetViewport()
 			}
-			if command.Type == "read" || command.Type == "dom" {
+			if command.Type == "dom" {
 				if err := stopScreencast(commandCtx); err != nil {
 					cancel()
 					return err
 				}
-			}
-			if command.Type == "read" {
-				domMode = false
-				stopDOM()
-				message := renderOutput{Type: "snapshot", RequestID: command.RequestID}
-				text, err := readerSnapshot(commandCtx, command.Address)
-				cancel()
-				if err != nil {
-					message.Type, message.Text = "snapshot-error", err.Error()
-				} else {
-					message.Text = text
-				}
-				if err := send(message); err != nil {
-					return err
-				}
-				continue
 			}
 			if command.Type == "stream" {
 				domMode = false
@@ -268,9 +256,9 @@ func Render(ctx context.Context, stream RenderStream, openMedia OpenVideoStream,
 				streamVersion = command.Version
 			}
 			if !domMode && (command.Type == "stream" || command.Type == "navigate") && !screencasting {
-				quality := int64(72)
+				quality := int64(frameJPEGQuality)
 				capture := page.StartScreencastParams{
-					Format: page.StartScreencastFormatJpeg, Quality: &quality, MaxWidth: 1600, MaxHeight: 1000,
+					Format: page.StartScreencastFormatJpeg, Quality: &quality, MaxWidth: maxViewportWidth, MaxHeight: maxViewportHeight,
 				}
 				if _, err := chromedp.Call(commandCtx, page.StartScreencast, capture); err != nil {
 					cancel()
@@ -418,7 +406,7 @@ func handleRenderInput(ctx context.Context, command renderInput) error {
 	case "reload":
 		_, _ = chromedp.Call(ctx, page.Reload, page.ReloadParams{})
 	case "resize":
-		width, height := max(320, min(command.Width, 1600)), max(200, min(command.Height, 1000))
+		width, height := max(320, min(command.Width, maxViewportWidth)), max(200, min(command.Height, maxViewportHeight))
 		_, _ = chromedp.Call(ctx, emulation.SetDeviceMetricsOverride, emulation.SetDeviceMetricsOverrideParams{
 			Width: width, Height: height, DeviceScaleFactor: 1,
 		})
