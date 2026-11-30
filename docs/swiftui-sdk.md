@@ -22,7 +22,7 @@ Osota UI gives app code SwiftUI's shape: declarative views, stacks, chained modi
 
 **Non-goals**
 - Running Swift code, or sharing source files with a native app. The API reads like SwiftUI, but it is TypeScript.
-- Copying the full SwiftUI surface. Views are added only when an Osota app needs them.
+- Copying every SwiftUI API. The SDK covers the common views, controls and modifiers listed under Components. Not included: `NavigationStack`, `.popover`, `ViewThatFits`, `GeometryReader` and animations or transitions.
 - Animations, navigation stacks and preference keys, until an app needs them.
 
 ## Mapping
@@ -154,7 +154,9 @@ App stylesheets still provide some looks through `.className()`: the conflict ba
 
   - The newer components: Table selection and open, Picker, Stepper clamping, Slider, `onChange`, DisclosureGroup, TabView, TextEditor selection, sheet open and close, and CommandMenu reading Buttons.
 
-  Run it per the header comment, in a visible tab, because background tabs delay dialog events. All 25 checks pass. When a DOM test runner is added, the check becomes a regular test.
+  - A render smoke for the 19 components and modifiers no app uses yet, such as Form, Grid, SecureField, DatePicker, Gauge, `.toolbar`, `.overlay` and `.alert`.
+
+  Run it per the header comment, in a visible tab, because background tabs delay dialog events. All 26 checks pass. When a DOM test runner is added, the check becomes a regular test.
 
 ## Open questions
 

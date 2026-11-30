@@ -2,6 +2,8 @@
 //   npx esbuild src/ui/ui-check.ts --bundle --format=esm --loader:.css=css --outfile=/tmp/ui-check.js
 // then import that file from any page and read `window.uiCheck`: every value should be true.
 import {
+  ColorPicker, ContentUnavailableView, DatePicker, Form, Gauge, Grid, GridRow, Group, GroupBox, Image, Label, LabeledContent,
+  LazyHGrid, Link, Menu, ProgressView, ScrollView, SecureField, Section,
   Button, CommandMenu, Divider, DisclosureGroup, ForEach, mount, Picker, Slider, state, Stepper, Table, TableColumn, TabView,
   Text, TextEditor, TextField, Toggle, VStack,
 } from "./index";
@@ -138,6 +140,53 @@ results.disposeStopsUpdates = detached.textContent === "n=4" && !host.contains(e
   const menu = CommandMenu("File", Button("Save", () => {}).keyboardShortcut("s").disabled(() => level.value > 1), Divider());
   results.commandMenuReadsButtons = menu.items[0]?.label === "Save" && menu.items[0]?.shortcut?.key === "s" && menu.items[0]?.disabled?.() === true && menu.items[1] === null;
   done();
+}
+
+// Render smoke for components no app uses yet: each must build without throwing and keep its role.
+{
+  const secret = state("");
+  const day = state("2026-11-30");
+  const tint = state("#375d4d");
+  const alerting = state(false);
+  const smoke: [string, () => import("./index").View, string][] = [
+    ["Form/Section", () => Form(Section("General", Text("a"))), "fieldset"],
+    ["GroupBox", () => GroupBox("Box", Text("a")), ".ui-group-box"],
+    ["Grid", () => Grid({}, GridRow(Text("a"), Text("b")), GridRow(Text("c"))), ".ui-grid-row"],
+    ["LazyHGrid", () => LazyHGrid({ rows: 2 }, Text("a"), Text("b")), ".ui-grid"],
+    ["ScrollView", () => ScrollView("vertical", Text("a")), ".ui-scroll"],
+    ["SecureField", () => SecureField("Password", secret.binding), "input[type=password]"],
+    ["DatePicker", () => DatePicker("Day", day.binding), "input[type=date]"],
+    ["ColorPicker", () => ColorPicker("Tint", tint.binding), "input[type=color]"],
+    ["Gauge", () => Gauge(0.5), "meter"],
+    ["ProgressView", () => ProgressView(0.3), "progress"],
+    ["LabeledContent", () => LabeledContent("Name", "value"), ".ui-hstack"],
+    ["Label/Image", () => Label("Docs", { systemImage: "folder" }), "svg path[d]"],
+    ["Menu", () => Menu("More", () => []), "[aria-haspopup=menu]"],
+    ["Link", () => Link("Site", "https://example.com"), "a[href]"],
+    ["ContentUnavailableView", () => ContentUnavailableView("Empty", { systemImage: "doc" }), ".ui-unavailable"],
+    ["Group", () => Group(Text("a")), ".ui-group"],
+    [".toolbar", () => Text("body").toolbar(Button("Go", () => {})), "[role=toolbar]"],
+    [".overlay", () => Text("base").overlay(Image({ systemName: "checkmark" })), ".ui-overlay"],
+    [".alert", () => Text("x").alert("Sure?", alerting.binding, () => [Button("OK", () => {})], "Details"), "dialog"],
+  ];
+  const failed: string[] = [];
+  for (const [label, build, selector] of smoke) {
+    try {
+      const { element: el, dispose: done } = mount(host, VStack(build()));
+      if (!el.querySelector(selector)) failed.push(label);
+      if (label === ".alert") {
+        alerting.value = true;
+        const dialog = el.querySelector("dialog") as HTMLDialogElement;
+        (dialog.querySelector("button") as HTMLButtonElement).click();
+        if (alerting.value) failed.push(".alert dismiss");
+      }
+      done();
+    } catch {
+      failed.push(label);
+    }
+  }
+  results.unusedComponentsRender = failed.length === 0;
+  if (failed.length) console.warn("render smoke failed:", failed);
 }
 
 (window as unknown as { uiCheck: unknown }).uiCheck = results;
