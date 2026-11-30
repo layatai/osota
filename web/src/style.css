@@ -28,7 +28,8 @@
   --control-size: 20px;
   --row-height: 22px;
   --desk-gap: 8px;
-  --dock-space: 78px;
+  --dock-icon: 44px; /* set by Settings → Desktop & Dock */
+  --dock-space: calc(var(--dock-icon) + 34px);
   font: var(--text-md) var(--font-ui);
   color: var(--ink);
 }
@@ -376,7 +377,7 @@ button:focus-visible, summary:focus-visible {
 }
 .dock-item {
   position: relative;
-  width: 56px;
+  width: calc(var(--dock-icon) + 12px);
   display: grid;
   justify-items: center;
   align-content: start;
@@ -619,4 +620,20 @@ button:focus-visible, summary:focus-visible {
   display: inline-grid; place-items: center; min-width: 17px; height: 14px; padding: 0 2px;
   border-radius: 3px; color: #1d262b; background: #f5f4e9; font-size: 10px; font-weight: 700; line-height: 1;
   font-variant-numeric: tabular-nums;
+}
+
+.dock-item .app-icon { --size: var(--dock-icon); }
+@media (max-width: 600px) { .dock-item .app-icon { --size: 34px; } }
+
+/* Settings → Appearance → Reduce transparency: solid surfaces instead of blur. */
+[data-reduce-transparency] :is(.menubar, .dock, .launcher, .calendar-popover) { backdrop-filter: none; -webkit-backdrop-filter: none; }
+[data-reduce-transparency] .menubar { background: #1d262b; }
+[data-reduce-transparency] .dock { background: #28382f; }
+[data-reduce-transparency] :is(.launcher, .calendar-popover) { background: #f9f8f0; }
+
+.app-icon--settings { --tile-a: #a7aeb2; --tile-b: #626a70; --symbol: #eef0f0; }
+.app-icon--settings .app-symbol {
+  width: 56%; height: 56%; border-radius: 50%;
+  border: calc(var(--size) * .1) dotted currentColor;
+  box-shadow: inset 0 0 0 calc(var(--size) * .07) currentColor;
 }
