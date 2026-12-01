@@ -85,17 +85,27 @@ func (d *x11Desktop) pixels(id string, attachment context.Context) (Content, []b
 	if err != nil || uint32(actual.Width) != content.Width || uint32(actual.Height) != content.Height {
 		return content, nil, true
 	}
-	pixmap, err := x.NewPixmapId(d.conn)
-	if err != nil {
-		return content, nil, true
+	area := image.Rect(0, 0, int(content.Width), int(content.Height))
+	raw := d.windowPixels(win.xid, actual, area, 0xffffff)
+	if len(raw) != 0 && d.focused == id {
+		d.compositePopups(win.xid, actual, raw, area)
 	}
-	if composite.NameWindowPixmapChecked(d.conn, win.xid, pixmap).Check() != nil {
-		return content, nil, true
+	return content, raw, true
+}
+
+func (d *x11Desktop) windowPixels(id x.Window, geometry *x.GetGeometryReply, area image.Rectangle, mask uint32) []byte {
+	pixmap, err := x.NewPixmapId(d.conn)
+	if err != nil || composite.NameWindowPixmapChecked(d.conn, id, pixmap).Check() != nil {
+		return nil
 	}
 	defer x.FreePixmap(d.conn, pixmap)
-	reply, err := x.GetImage(d.conn, x.ImageFormatZPixmap, x.Drawable(pixmap), int16(actual.BorderWidth), int16(actual.BorderWidth), actual.Width, actual.Height, 0xffffff).Reply()
-	if err != nil || len(reply.Data) != int(content.Width*content.Height*4) {
-		return content, nil, true
+	offset := area.Min.Add(image.Pt(int(geometry.BorderWidth), int(geometry.BorderWidth)))
+	if offset.X > 32767 || offset.Y > 32767 {
+		return nil
 	}
-	return content, reply.Data, true
+	reply, err := x.GetImage(d.conn, x.ImageFormatZPixmap, x.Drawable(pixmap), int16(offset.X), int16(offset.Y), uint16(area.Dx()), uint16(area.Dy()), mask).Reply()
+	if err != nil || len(reply.Data) != area.Dx()*area.Dy()*4 {
+		return nil
+	}
+	return reply.Data
 }

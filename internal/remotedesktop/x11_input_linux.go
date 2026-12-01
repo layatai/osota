@@ -148,6 +148,9 @@ func (d *x11Desktop) hasFocus(target x.Window) bool {
 		if err != nil {
 			break
 		}
+		if tree.Parent == d.root {
+			return d.ownedPopup(target, id)
+		}
 		id = tree.Parent
 	}
 	return false
@@ -165,7 +168,7 @@ func (d *x11Desktop) positionPointer(win nativeWindow, cmd Command) error {
 		return ErrUnsupported
 	}
 	point, err := x.TranslateCoordinates(d.conn, win.xid, d.root, int16(cmd.X), int16(cmd.Y)).Reply()
-	if err != nil || !point.SameScreen || point.DstX < 0 || point.DstY < 0 || point.DstX >= screenWidth || point.DstY >= screenHeight || point.Child != win.xid {
+	if err != nil || !point.SameScreen || point.DstX < 0 || point.DstY < 0 || point.DstX >= screenWidth || point.DstY >= screenHeight || (point.Child != win.xid && !d.ownedPopup(win.xid, point.Child)) {
 		return ErrDenied
 	}
 	if d.input(x.MotionNotify, 0, point.DstX, point.DstY) != nil {

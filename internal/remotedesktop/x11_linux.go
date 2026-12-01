@@ -20,6 +20,7 @@ import (
 
 	"github.com/jezek/xgb"
 	"github.com/jezek/xgb/composite"
+	"github.com/jezek/xgb/res"
 	x "github.com/jezek/xgb/xproto"
 	"github.com/jezek/xgb/xtest"
 )
@@ -36,6 +37,7 @@ type x11Desktop struct {
 	mu                    sync.Mutex
 	ctx                   context.Context
 	conn                  *xgb.Conn
+	popupTracking         bool
 	root                  x.Window
 	atoms                 map[string]x.Atom
 	generation            string
@@ -161,7 +163,7 @@ func ServeX11(ctx context.Context, cfg X11Config) error {
 	if err := os.MkdirAll(profiles, 0700); err != nil {
 		return err
 	}
-	d := &x11Desktop{ctx: lifetime, conn: conn, root: root, generation: rand.Text(), atoms: atoms,
+	d := &x11Desktop{ctx: lifetime, conn: conn, popupTracking: res.Init(conn) == nil, root: root, generation: rand.Text(), atoms: atoms,
 		apps: apps, config: cfg, keys: x11Keys(conn, setup), heldKeys: map[byte]bool{}, heldButtons: map[byte]bool{},
 		env: []string{"HOME=" + home, "PATH=" + os.Getenv("PATH"), "LANG=" + os.Getenv("LANG"), "DISPLAY=" + display, "XAUTHORITY=" + auth,
 			"XDG_RUNTIME_DIR=" + runtimeDir, "XDG_CONFIG_HOME=" + profiles, "XDG_SESSION_TYPE=x11", "GDK_BACKEND=x11", "QT_QPA_PLATFORM=xcb"}}
@@ -224,7 +226,7 @@ func (d *x11Desktop) scan() (map[string]nativeWindow, []string, error) {
 	windows := make(map[string]nativeWindow)
 	ids := make(map[x.Window]string)
 	order := []string{}
-	// Include ICCCM top-level windows and owned dialogs, not tooltips or override-redirect menus.
+	// Override-redirect menus and tooltips are composited with their owner, not admitted as top-level windows.
 	for _, xid := range tree.Children {
 		if len(order) == maxWatches {
 			break
