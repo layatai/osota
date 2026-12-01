@@ -48,13 +48,22 @@ export function contentPoint(x: number, y: number, box: Size & { left: number; t
   if (u >= 0 && u < 1 && v >= 0 && v < 1) return { x: u * logical.width, y: v * logical.height };
 }
 
-export function startRemoteWindows(openWindow: OpenRemoteWindow, publishApps?: (apps: RemoteApp[], launch?: (id: string) => void) => void) {
+export function startRemoteWindows(openWindow: OpenRemoteWindow, {
+  path = "/remote-desktop", label = "Remote windows", publishApps,
+}: { path?: string; label?: string; publishApps?: (apps: RemoteApp[], launch?: (id: string) => void) => void } = {}) {
+  const desktop = document.querySelector(".desktop")!;
+  let notices = desktop.querySelector(".remote-notices");
+  if (!notices) {
+    notices = document.createElement("div");
+    notices.className = "remote-notices";
+    desktop.append(notices);
+  }
+  if (typeof WebTransport === "undefined" && notices.childElementCount) return;
   const notice = document.createElement("div");
   notice.className = "remote-notice";
   notice.setAttribute("role", "status");
-  document.querySelector(".desktop")!.append(notice);
+  notices.append(notice);
   if (typeof WebTransport === "undefined") {
-    publishApps?.([]);
     notice.textContent = "Remote windows require WebTransport.";
     return;
   }
@@ -88,7 +97,7 @@ export function startRemoteWindows(openWindow: OpenRemoteWindow, publishApps?: (
     }
     view.refresh();
   }
-  function windowKey(id: string) { return JSON.stringify([snapshot!.id, snapshot!.generation, id]); }
+  function windowKey(id: string) { return JSON.stringify([path, snapshot!.id, snapshot!.generation, id]); }
   function upsert(info: WindowInfo) {
     const appearance = { title: info.title, iconPng: info.iconPng, modalFor: info.modal && info.parentId ? windowKey(info.parentId) : undefined };
     const existing = views.get(info.id);
@@ -194,7 +203,7 @@ export function startRemoteWindows(openWindow: OpenRemoteWindow, publishApps?: (
       canClose() {
         if (snapshot?.mode === "managed" && view.info.can.requestClose) {
           const id = command(info.id, "requestClose");
-          if (id !== undefined) pending.set(id, "Could not close the Linux app.");
+          if (id !== undefined) pending.set(id, `${label}: could not close the app.`);
           return false;
         }
         dismissed.add(info.id);
@@ -223,7 +232,7 @@ export function startRemoteWindows(openWindow: OpenRemoteWindow, publishApps?: (
     attached = connection;
     publishApps?.(next.apps, (app) => {
       const request = attached?.send({ command: { kind: "launch", window: "", app } });
-      if (request !== undefined) pending.set(request, "Could not launch the Linux app.");
+      if (request !== undefined) pending.set(request, `${label}: could not launch the app.`);
     });
     for (const window of next.windows) upsert(window);
   }
@@ -276,11 +285,11 @@ export function startRemoteWindows(openWindow: OpenRemoteWindow, publishApps?: (
 
   async function connect() {
     if (stopped) return;
-    notice.textContent = "Connecting to remote windows…";
+    notice.textContent = `${label}: connecting…`;
     let transport: WebTransport | undefined;
     let timeout = 0;
     try {
-      const url = new URL("/remote-desktop", location.origin);
+      const url = new URL(path, location.origin);
       const options = await previewTransportOptions(url.hostname);
       if (stopped) return;
       const current = transport = new WebTransport(url, options);
@@ -354,7 +363,7 @@ export function startRemoteWindows(openWindow: OpenRemoteWindow, publishApps?: (
       transport?.close();
       for (const view of views.values()) syncWatch(view);
       if (!stopped) {
-        notice.textContent = "Remote windows disconnected. Retrying…";
+        notice.textContent = `${label}: disconnected. Retrying…`;
         window.setTimeout(connect, Math.min(5000, 500 * 2 ** Math.min(retry++, 4)));
       }
     }

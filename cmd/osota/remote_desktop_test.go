@@ -21,6 +21,23 @@ func TestRemoteDesktopDemoRequiresLoopbackPreview(t *testing.T) {
 	}
 }
 
+func TestWaylandSocketValidation(t *testing.T) {
+	t.Setenv("OSOTA_REMOTE_DESKTOP_SOCKET", "")
+	t.Setenv("OSOTA_WAYLAND_DESKTOP_SOCKET", "")
+	for _, test := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"-wayland-desktop-socket", "agent.sock"}, "remote desktop needs an absolute agent socket and cannot run with the demo"},
+		{[]string{"-dev", "-remote-windows-demo", "-wayland-desktop-socket", "/private/agent.sock"}, "remote desktop needs an absolute agent socket and cannot run with the demo"},
+		{[]string{"-remote-desktop-socket", "/private/agent.sock", "-wayland-desktop-socket", "/private/./agent.sock"}, "remote desktop agents need distinct sockets"},
+	} {
+		if err := serve(t.Context(), test.args); err == nil || err.Error() != test.want {
+			t.Errorf("serve(%v) = %v, want %q", test.args, err, test.want)
+		}
+	}
+}
+
 // Run against the main mux so Origin, owner, and QUIC guards also apply.
 func checkRemoteDesktop(t *testing.T, transport *webtransport.Transport, origin string) {
 	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)

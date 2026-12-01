@@ -54,6 +54,10 @@ func TestOwnerAndTransportGuards(t *testing.T) {
 		{"remote desktop discovery over tcp", "GET", origin + "/remote-desktop", "", "tcp", "100.64.0.2:1234", 204},
 		{"remote desktop tcp", "CONNECT", origin + "/remote-desktop", origin, "tcp", "100.64.0.2:1234", 421},
 		{"remote desktop different owner", "CONNECT", origin + "/remote-desktop", origin, "udp", "100.64.0.4:1234", 403},
+		{"wayland discovery over tcp", "GET", origin + waylandDesktopPath, "", "tcp", "100.64.0.2:1234", 204},
+		{"wayland tcp", "CONNECT", origin + waylandDesktopPath, origin, "tcp", "100.64.0.2:1234", 421},
+		{"wayland wrong origin", "CONNECT", origin + waylandDesktopPath, "https://other.example", "udp", "100.64.0.2:1234", 403},
+		{"wayland different owner", "CONNECT", origin + waylandDesktopPath, origin, "udp", "100.64.0.4:1234", 403},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			r := httptest.NewRequest(test.method, test.target, nil)

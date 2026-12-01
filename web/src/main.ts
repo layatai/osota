@@ -747,7 +747,7 @@ const webAppDock = document.createElement("div");
 webAppDock.className = "dock-web-apps";
 dock.append(webAppDock);
 let webApps: LauncherApp[] = [];
-let remoteApps: LauncherApp[] = [];
+const remoteApps = new Map<string, LauncherApp[]>();
 let matches: LauncherApp[] = [];
 let selected = 0;
 
@@ -781,7 +781,7 @@ function renderLauncher() {
     if (label.split(" ").some((word) => word.startsWith(query))) return 1;
     return label.includes(query) ? 2 : -1;
   };
-  matches = [...builtInApps, ...remoteApps, ...webApps].filter((app) => score(app) >= 0).sort((a, b) => score(a) - score(b));
+  matches = [...builtInApps, ...Array.from(remoteApps.values()).flat(), ...webApps].filter((app) => score(app) >= 0).sort((a, b) => score(a) - score(b));
   selected = Math.min(selected, Math.max(0, matches.length - 1));
   launcherResults.replaceChildren(...matches.map((app, i) => {
     const option = document.createElement("li");
@@ -934,18 +934,20 @@ if (!compact.matches) void openApp("terminal", false);
 if (["127.0.0.1", "localhost", "[::1]"].includes(location.hostname) && new URLSearchParams(location.search).has("remote-windows-demo")) {
   void import("./remote-windows").then(({ startRemoteWindows }) => startRemoteWindows(openRemoteWindow));
 } else {
-  void fetch("/remote-desktop", { cache: "no-store" }).then(async (response) => {
-    if (response.status !== 204) return;
-    const { startRemoteWindows } = await import("./remote-windows");
-    startRemoteWindows(openRemoteWindow, (apps, launch) => {
-      remoteApps = apps.map((app) => ({
-        label: app.label,
-        icon: () => remoteAppIcon(app.label, app.iconPng),
-        open: () => launch?.(app.id),
-        disabled: !launch,
-        hint: launch ? "Linux app" : "Disconnected",
-      }));
-      if (launcher.open) renderLauncher();
-    });
-  }).catch(() => {});
+  for (const [path, label] of [["/remote-desktop", "Linux apps"], ["/remote-desktop/wayland", "Wayland preview"]] as const) {
+    void fetch(path, { cache: "no-store" }).then(async (response) => {
+      if (response.status !== 204) return;
+      const { startRemoteWindows } = await import("./remote-windows");
+      startRemoteWindows(openRemoteWindow, { path, label, publishApps(apps, launch) {
+        remoteApps.set(path, apps.map((app) => ({
+          label: app.label,
+          icon: () => remoteAppIcon(app.label, app.iconPng),
+          open: () => launch?.(app.id),
+          disabled: !launch,
+          hint: launch ? label : "Disconnected",
+        })));
+        if (launcher.open) renderLauncher();
+      } });
+    }).catch(() => {});
+  }
 }

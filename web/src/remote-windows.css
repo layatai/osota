@@ -14,15 +14,15 @@
 }
 .remote-content canvas:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .remote-status, .remote-notice {
-  position: absolute;
   padding: var(--space-1) var(--space-2);
   border-radius: var(--radius-sm);
   background: var(--paper);
   color: var(--muted);
   pointer-events: none;
 }
-.remote-status { inset: auto var(--space-1) var(--space-1) auto; }
-.remote-notice { inset: var(--space-2) auto auto var(--space-2); z-index: 8; }
+.remote-status { position: absolute; inset: auto var(--space-1) var(--space-1) auto; }
+.remote-notices { position: absolute; inset: var(--space-2) auto auto var(--space-2); z-index: 8; pointer-events: none; }
+.remote-notice:not(:empty) ~ .remote-notice:not(:empty) { margin-top: var(--space-1); }
 .remote-status:empty, .remote-notice:empty { padding: 0; }
 .dock:has([data-remote-dock]) { overflow-x: auto; scrollbar-width: none; }
 .dock:has([data-remote-dock]) .dock-item { flex-shrink: 0; }

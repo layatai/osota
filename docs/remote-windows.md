@@ -1,6 +1,6 @@
 # Remote windows: platform-neutral protocol
 
-Status: [Linux Apps](../README.md#linux-apps) supports an opt-in managed X11 session. The [loopback-only demo](../README.md#preview-the-remote-windows-protocol) still exercises the shared-session contract. A [separate native Wayland preview](wayland-preview.md) uses the same protocol. Windows and macOS are later targets.
+Status: [Linux Apps](../README.md#linux-apps) supports an opt-in managed X11 session. The [loopback-only demo](../README.md#preview-the-remote-windows-protocol) still exercises the shared-session contract. The [opt-in native Wayland preview](wayland-preview.md) uses the same protocol and Apps drawer alongside X11. Windows and macOS are later targets.
 
 ## Boundary
 
@@ -14,7 +14,7 @@ Osota web desktop  <-- window protocol over WebTransport -->  Osota Go gateway
 
 Osota owns **web** window placement, chrome, focus and the Dock. The agent owns native window discovery, capture, input delivery and application lifecycle. Moving, snapping or minimizing a window in Osota does not move or minimize it on the host. Resizing the native content is a separate, optional request. The browser renders pixels; it receives neither native window handles nor compositor-specific commands.
 
-Start with one configured backend over private local IPC. The Go gateway authenticates the owner and authorizes sessions. A future Windows or macOS agent can live on a different machine without changing the browser protocol. Host enrollment, agent authentication and remote IPC transport are separate work; never accept an agent address from the browser.
+The Go gateway authenticates the owner and authorizes sessions. It connects to each configured backend over private local IPC. Each agent has its own WebTransport endpoint, connection and input lease, so reconnecting one agent does not close windows or streams from another. A future Windows or macOS agent can live on a different machine without changing the browser protocol. Host enrollment, agent authentication and remote IPC transport are separate work; never accept an agent address from the browser.
 
 ## Session and window model
 
@@ -42,7 +42,7 @@ A **managed** session launches allowlisted apps in a desktop owned by the agent.
 
 Features are determined by session mode and current per-window capabilities, not OS names. Capture permission does not grant control. Losing input permission makes the view read-only. Revoking a share stops capture and removes the window, including its last frame, from the client. Dialogs are either included in their parent's capture with correct input routing, or exposed as owned windows when the adapter can capture them separately.
 
-The [web window manager](../web/src/main.ts) currently keeps one window per built-in app name. Keep that lookup for built-ins and key remote instances by `(session ID, generation, window ID)`. Multiple native windows can have the same app and title. Reuse the same window shell and phone layout for both kinds of window.
+The [web window manager](../web/src/main.ts) currently keeps one window per built-in app name. Keep that lookup for built-ins and key remote instances by `(endpoint, session ID, generation, window ID)`. Multiple native windows can have the same app and title. Reuse the same window shell and phone layout for both kinds of window.
 
 ## Backend interface
 
@@ -65,7 +65,7 @@ The adapter maps these operations to its native APIs. Unsupported actions must b
 
 ### Preview wire format
 
-`CONNECT /remote-desktop` uses WebTransport. The client opens the first bidirectional stream and sends `{"version":1}`. The server replies with `{"version":1,"snapshot":{…}}`. Control messages are newline-delimited JSON. The client sends an increasing, nonzero `uint32` `id` with exactly one of `command`, `watch` (window ID), or `unwatch` (window ID). The server sends `{ "reply": id }` with an optional typed `error`, and sends window changes as `event.upsert` or `event.remove`.
+`CONNECT /remote-desktop` and the optional `CONNECT /remote-desktop/wayland` use the same WebTransport protocol. The client opens the first bidirectional stream and sends `{"version":1}`. The server replies with `{"version":1,"snapshot":{…}}`. Control messages are newline-delimited JSON. The client sends an increasing, nonzero `uint32` `id` with exactly one of `command`, `watch` (window ID), or `unwatch` (window ID). The server sends `{ "reply": id }` with an optional typed `error`, and sends window changes as `event.upsert` or `event.remove`.
 
 For each accepted watch, the server opens a unidirectional stream. It starts with the watch request ID (`uint32`, big-endian). Each frame starts with four big-endian `uint32`s: content revision, pixel width, pixel height, and PNG byte length; the PNG bytes follow. The protocol bounds frames at 4096 × 4096 and 4 MiB, with one viewer/controller. The X11 agent limits the private display to 1440 × 900 and samples visible windows at up to 10 Hz, skipping unchanged pixels. It implements allowlisted launch, focus, resize, pointer/scroll, keyboard, and cooperative close. Closing a native window uses `WM_DELETE_WINDOW` when available; it never kills the process.
 

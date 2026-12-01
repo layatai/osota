@@ -65,6 +65,9 @@ type config struct {
 	dev                                                     bool
 }
 
+const remoteDesktopPath = "/remote-desktop"
+const waylandDesktopPath = remoteDesktopPath + "/wayland"
+
 func serve(ctx context.Context, args []string) error {
 	listen := flag.NewFlagSet("osota", flag.ContinueOnError)
 	cfg := config{}
@@ -79,14 +82,21 @@ func serve(ctx context.Context, args []string) error {
 	listen.BoolVar(&cfg.dev, "dev", false, "allow the local loopback preview")
 	remoteDemo := listen.Bool("remote-windows-demo", false, "enable the synthetic remote desktop fixture in the loopback preview")
 	desktopSocket := listen.String("remote-desktop-socket", os.Getenv("OSOTA_REMOTE_DESKTOP_SOCKET"), "optional private Linux Apps agent socket")
+	waylandSocket := listen.String("wayland-desktop-socket", os.Getenv("OSOTA_WAYLAND_DESKTOP_SOCKET"), "optional private Wayland preview agent socket")
 	if err := listen.Parse(args); err != nil {
 		return err
 	}
 	if *remoteDemo && !cfg.dev {
 		return errors.New("remote windows demo requires -dev")
 	}
-	if *desktopSocket != "" && (*remoteDemo || !filepath.IsAbs(*desktopSocket)) {
-		return errors.New("remote desktop needs an absolute agent socket and cannot run with the demo")
+	agents := []struct{ path, socket string }{{remoteDesktopPath, *desktopSocket}, {waylandDesktopPath, *waylandSocket}}
+	for _, agent := range agents {
+		if agent.socket != "" && (*remoteDemo || !filepath.IsAbs(agent.socket)) {
+			return errors.New("remote desktop needs an absolute agent socket and cannot run with the demo")
+		}
+	}
+	if *desktopSocket != "" && filepath.Clean(*desktopSocket) == filepath.Clean(*waylandSocket) {
+		return errors.New("remote desktop agents need distinct sockets")
 	}
 	if cfg.socket == "" {
 		cfg.socket = filepath.Join(cfg.data, "run", "terminal.sock")
@@ -133,8 +143,10 @@ func serve(ctx context.Context, args []string) error {
 		return err
 	}
 	privatePaths := []string{cfg.data, filepath.Join(filepath.Dir(cfg.data), "config"), cfg.cert, cfg.key, cfg.assets}
-	if *desktopSocket != "" {
-		privatePaths = append(privatePaths, filepath.Dir(*desktopSocket))
+	for _, agent := range agents {
+		if agent.socket != "" {
+			privatePaths = append(privatePaths, filepath.Dir(agent.socket))
+		}
 	}
 	if executable, err := os.Executable(); err == nil {
 		privatePaths = append(privatePaths, executable)
@@ -185,10 +197,13 @@ func serve(ctx context.Context, args []string) error {
 	}
 	mux.HandleFunc("CONNECT /terminal", serveTerminal(wt, cfg.socket))
 	if *remoteDemo {
-		mux.HandleFunc("CONNECT /remote-desktop", remotedesktop.Handler(wt, remotedesktop.NewDemo()))
-	} else if *desktopSocket != "" {
-		mux.HandleFunc("GET /remote-desktop", func(w http.ResponseWriter, _ *http.Request) { reply(w, nil, nil) })
-		mux.HandleFunc("CONNECT /remote-desktop", remotedesktop.Handler(wt, remotedesktop.LocalBackend(*desktopSocket)))
+		mux.HandleFunc("CONNECT "+remoteDesktopPath, remotedesktop.Handler(wt, remotedesktop.NewDemo()))
+	}
+	for _, agent := range agents {
+		if agent.socket != "" {
+			mux.HandleFunc("GET "+agent.path, func(w http.ResponseWriter, _ *http.Request) { reply(w, nil, nil) })
+			mux.HandleFunc("CONNECT "+agent.path, remotedesktop.Handler(wt, remotedesktop.LocalBackend(agent.socket)))
+		}
 	}
 	mux.HandleFunc("GET /manifest.webmanifest", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/manifest+json")
@@ -282,7 +297,8 @@ func protect(host, origin string, dev bool, authorise func(*http.Request, string
 			http.Error(w, "Same-origin request required", http.StatusForbidden)
 			return
 		}
-		if !isQUIC && (r.URL.Path == "/terminal" || r.URL.Path == "/browser-render" || (r.Method == http.MethodConnect && r.URL.Path == "/remote-desktop") || (!dev && strings.HasPrefix(r.URL.Path, "/api/"))) {
+		path := r.URL.Path
+		if !isQUIC && (path == "/terminal" || path == "/browser-render" || (r.Method == http.MethodConnect && (path == remoteDesktopPath || path == waylandDesktopPath)) || (!dev && strings.HasPrefix(path, "/api/"))) {
 			http.Error(w, "An HTTP/3 connection is required", http.StatusMisdirectedRequest)
 			return
 		}
