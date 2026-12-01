@@ -30,6 +30,10 @@ Right-click a file or folder in Files for **Rename**, **Copy**, or **Cut**. Navi
 
 Drag a file or folder onto another folder to move it there. Drop onto **Home** or **Workspace** to move it to that location’s top level, or onto the **Parent folder** button to move it one level up.
 
+### Arrange windows
+
+Use the **Window** menu to tile the focused Osota window into halves, quarters, or thirds, maximize it, or restore its previous size. Press **⌃⌥ + an arrow** for a half, **⌃⌥↩** to maximize, and **⌃⌥⌫** to restore. Drag a title bar to an edge or corner to preview a layout, then release to apply it. Turn off drag snapping in **Settings → Desktop & Dock**. These controls are inspired by [Rectangle](https://github.com/rxhanson/Rectangle) and work only inside Osota.
+
 ### Add websites to the desktop
 
 Open **Settings → Web Apps**, enter a name and a full website URL, then select **Add Web App**. The shortcut appears in the dock and in **Search Apps** (⌘K). It opens in a new browser tab. Shortcuts are saved in this browser profile and can be removed from the same Settings pane.

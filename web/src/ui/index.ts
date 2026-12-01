@@ -3,6 +3,7 @@
 // the bound attributes (no virtual DOM, no re-render of the tree).
 // ui.css is loaded once by main.ts: Bun emits a colliding CSS chunk when several lazy apps import it.
 import { bindContextMenu, showContextMenu, type MenuItem } from "../context-menu";
+import { describeShortcut, formatShortcut } from "../keyboard-shortcut";
 import type { Command, CommandMenu as Menu, Shortcut } from "../shared";
 
 // ---- State (SwiftUI @State / Binding) ----------------------------------------------------
@@ -898,6 +899,19 @@ export function Table<T>(rows: Value<T[]>, options: {
 }
 
 // ---- Commands (the global menu bar) -------------------------------------------------------------
+
+/** Show a shortcut using the same symbols as the global menu. Does not register the shortcut. */
+export function KeyboardShortcutLabel(shortcut: Value<Shortcut>): View {
+  return new View(() => {
+    const label = el("kbd", "ui-keyboard-shortcut");
+    effect(() => {
+      const value = read(shortcut);
+      label.textContent = formatShortcut(value);
+      label.setAttribute("aria-label", describeShortcut(value));
+    });
+    return label;
+  });
+}
 
 /** SwiftUI CommandMenu: Buttons (with .keyboardShortcut / .disabled) and Divider()s become menu items. */
 export function CommandMenu(title: string, ...items: (View | null)[]): Menu {

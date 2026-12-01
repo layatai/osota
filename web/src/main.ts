@@ -5,6 +5,8 @@ import "./ui/ui.css";
 import { appIcon } from "./icons";
 import { formatPattern, loadSettings } from "./calendar/format";
 import { applyDesktopSettings, loadWebApps, webAppsEvent, webAppsKey } from "./desktop-settings";
+import { ariaShortcut, formatShortcut } from "./keyboard-shortcut";
+import { fitBounds, layoutBounds, snapTarget, windowLayouts, type Bounds, type WindowLayout } from "./window-layout";
 
 applyDesktopSettings();
 import { terminalFont, type AppContext, type AppInstance, type AppName, type Command, type CommandMenu, type Shortcut } from "./shared";
@@ -23,14 +25,13 @@ const GAP = 8; // --desk-gap
 const CASCADE = 24;
 let cascadeFrom: { x: number; y: number } | undefined;
 
-type Bounds = { x: number; y: number; width: number; height: number };
 type DesktopWindow = {
   name: AppName;
   element: HTMLElement;
   host: HTMLElement;
   bounds: Bounds;
   minimized: boolean;
-  restore?: Bounds;
+  placement?: { layout: WindowLayout; restore: Bounds };
   minimize: HTMLButtonElement;
   maximize: HTMLButtonElement;
   close: HTMLButtonElement;
@@ -43,6 +44,11 @@ const windows = new Map<AppName, DesktopWindow>();
 const names = Object.keys(apps) as AppName[];
 const dock = document.querySelector<HTMLElement>("#dock")!;
 const space = document.querySelector<HTMLElement>("#windows")!;
+const snapPreview = document.createElement("div");
+snapPreview.className = "window-snap-preview";
+snapPreview.hidden = true;
+snapPreview.setAttribute("aria-hidden", "true");
+space.append(snapPreview);
 const appLinks = document.querySelector<HTMLElement>("#app-links")!;
 const windowLinks = document.querySelector<HTMLElement>("#window-links")!;
 const appMenus = document.querySelector<HTMLElement>("#app-menus")!;
@@ -71,12 +77,6 @@ function closeMenus() {
 // ---- Global menu bar ----------------------------------------------------------------------
 // macOS layout: Osota menu, the focused app's bold menu, its command menus, Edit, Window.
 
-const glyphs: Record<string, string> = { command: "⌘", shift: "⇧", option: "⌥", control: "⌃" };
-const keyNames: Record<string, string> = { enter: "↩", backspace: "⌫", delete: "⌦", escape: "⎋", arrowup: "↑", arrowdown: "↓", arrowleft: "←", arrowright: "→", " ": "Space" };
-function formatShortcut({ key, modifiers }: Shortcut) {
-  const order = ["control", "option", "shift", "command"] as const;
-  return order.filter((m) => modifiers.includes(m)).map((m) => glyphs[m]).join("") + (keyNames[key.toLowerCase()] ?? key.toUpperCase());
-}
 function matchesShortcut(event: KeyboardEvent, { key, modifiers }: Shortcut) {
   return event.key.toLowerCase() === key.toLowerCase() && event.metaKey === modifiers.includes("command") &&
     event.shiftKey === modifiers.includes("shift") && event.altKey === modifiers.includes("option") && event.ctrlKey === modifiers.includes("control");
@@ -127,7 +127,7 @@ function menuItems(items: Command[]): HTMLElement[] {
       const keys = document.createElement("kbd");
       keys.textContent = formatShortcut(command.shortcut);
       item.append(keys);
-      item.setAttribute("aria-keyshortcuts", command.shortcut.modifiers.map((m) => ({ command: "Meta", shift: "Shift", option: "Alt", control: "Control" })[m]).join("+") + "+" + command.shortcut.key.toUpperCase());
+      item.setAttribute("aria-keyshortcuts", ariaShortcut(command.shortcut));
     }
     return item;
   });
@@ -185,12 +185,22 @@ function renderMenus() {
   appMenus.replaceChildren(...activeMenus().map((menu, i) => makeMenu(menu.title, () => menu.items, i === 0)));
 }
 
+function layoutCommands(win: DesktopWindow): Command[] {
+  return windowLayouts.flatMap(group => [null, ...group.map(({ action, label, shortcut }) => ({
+    label, shortcut,
+    disabled: action === "restore" ? () => !win.placement : undefined,
+    action: () => { if (action === "restore") restoreWindow(win); else placeWindow(win, action); },
+  }))]);
+}
+
 const textEditingKeys = new Set(["x", "c", "v", "a", "z", "backspace"]);
 // Shortcuts from the focused app's menus. Capture phase so they work inside Terminal and editors too.
 document.addEventListener("keydown", (event) => {
   if (!active || event.defaultPrevented || document.querySelector("dialog[open]")) return;
   if (!(event.target instanceof Node) || !(active.element.contains(event.target) || event.target === document.body)) return;
-  for (const menu of activeMenus()) {
+  const menus = activeMenus();
+  if (event.ctrlKey && event.altKey) menus.push({ title: "Window", items: layoutCommands(active) });
+  for (const menu of menus) {
     for (const command of menu.items) {
       if (!command?.shortcut || command.native || !matchesShortcut(event, command.shortcut)) continue;
       if (command.disabled?.()) {
@@ -212,7 +222,7 @@ function syncWindowState() {
   renderMenus();
   windowLinks.replaceChildren(...(active ? menuItems([
     { label: "Minimize", action: () => active?.minimize.click() },
-    { label: active.restore ? "Restore" : "Zoom", action: () => active?.maximize.click() },
+    ...layoutCommands(active),
     null,
   ]) : []), ...linked.map((win) => {
     const name = apps[win.name].label;
@@ -280,21 +290,13 @@ function workArea(): Bounds {
 }
 
 function fit(name: AppName, bounds: Bounds): Bounds {
-  const area = workArea();
   const { minWidth, minHeight } = apps[name];
-  // App minimum first, but a work area smaller than that (phones) wins so windows stay on screen.
-  const width = Math.trunc(Math.min(area.width, Math.max(minWidth, bounds.width)));
-  const height = Math.trunc(Math.min(area.height, Math.max(minHeight, bounds.height)));
-  return {
-    width,
-    height,
-    x: Math.trunc(Math.max(area.x, Math.min(bounds.x, area.x + area.width - width))),
-    y: Math.trunc(Math.max(area.y, Math.min(bounds.y, area.y + area.height - height))),
-  };
+  return fitBounds(workArea(), bounds, minWidth, minHeight);
 }
 
-function maximizedBounds(): Bounds {
-  return workArea();
+function placedBounds(win: DesktopWindow, layout: WindowLayout): Bounds {
+  const { minWidth, minHeight } = apps[win.name];
+  return layoutBounds(layout, workArea(), win.bounds, minWidth, minHeight);
 }
 
 let cell: { width: number; height: number } | undefined;
@@ -317,7 +319,7 @@ function applyBounds(win: DesktopWindow, bounds: Bounds) {
   const next = fit(win.name, bounds);
   if (win.bounds.width !== next.width) win.element.style.width = `${next.width}px`;
   if (win.bounds.height !== next.height) win.element.style.height = `${next.height}px`;
-  win.element.style.transform = `translate3d(${next.x}px, ${next.y}px, 0)`;
+  if (win.bounds.x !== next.x || win.bounds.y !== next.y) win.element.style.transform = `translate3d(${next.x}px, ${next.y}px, 0)`;
   win.bounds = next;
 }
 
@@ -339,42 +341,83 @@ function bestBounds(name: AppName): Bounds {
   return { x, y, width, height };
 }
 
-function maximizeWindow(win: DesktopWindow) {
-  if (win.restore) {
-    const bounds = win.restore;
-    win.restore = undefined;
-    applyBounds(win, bounds);
-  } else {
-    win.restore = win.bounds;
-    applyBounds(win, maximizedBounds());
-  }
-  const label = `${win.restore ? "Restore" : "Maximize"} ${apps[win.name].label}`;
+function syncPlacement(win: DesktopWindow) {
+  const maximized = win.placement?.layout === "maximize";
+  const label = `${maximized ? "Restore" : "Maximize"} ${apps[win.name].label}`;
   win.maximize.setAttribute("aria-label", label);
   win.maximize.title = label;
-  win.element.toggleAttribute("data-maximized", Boolean(win.restore));
+  win.element.toggleAttribute("data-maximized", maximized);
+  syncWindowState();
+}
+
+function placeWindow(win: DesktopWindow, layout: WindowLayout, restore = win.placement?.restore ?? win.bounds) {
+  win.placement = { layout, restore };
+  applyBounds(win, placedBounds(win, layout));
+  syncPlacement(win);
+}
+
+function restoreWindow(win: DesktopWindow) {
+  if (!win.placement) return;
+  const bounds = win.placement.restore;
+  win.placement = undefined;
+  applyBounds(win, bounds);
+  syncPlacement(win);
+}
+
+function maximizeWindow(win: DesktopWindow) {
+  if (win.placement?.layout === "maximize") restoreWindow(win);
+  else placeWindow(win, "maximize");
 }
 
 function bindGeometry(win: DesktopWindow, handle: HTMLElement, keyboard: HTMLButtonElement, resize: boolean) {
   handle.addEventListener("pointerdown", (event) => {
-    if (event.button !== 0 || win.restore) return;
+    if (event.button !== 0 || !event.isPrimary) return;
     const control = event.target instanceof Element ? event.target.closest("button") : null;
     if (control && control !== keyboard) return;
     event.preventDefault();
     focusWindow(win, true);
     handle.setPointerCapture(event.pointerId);
     const pointerId = event.pointerId;
-    const initial = win.bounds;
+    let initial = win.bounds;
+    const restore = win.placement?.restore ?? initial;
     const startX = event.clientX;
     const startY = event.clientY;
+    const { left, top } = space.getBoundingClientRect();
     let point = event;
     let frame = 0;
+    let moved = false;
+    let snap: WindowLayout | undefined;
 
     const position = () => {
       frame = 0;
       const dx = point.clientX - startX;
       const dy = point.clientY - startY;
+      if (!moved && Math.hypot(dx, dy) < 4) return;
+      if (!moved && win.placement) {
+        if (!resize) {
+          const original = fit(win.name, restore);
+          const grab = (startX - left - initial.x) / initial.width;
+          initial = { ...original, x: initial.x + (initial.width - original.width) * grab, y: initial.y };
+        }
+        win.placement = undefined;
+        syncPlacement(win);
+      }
+      moved = true;
       applyBounds(win, resize ? { ...initial, width: initial.width + dx, height: initial.height + dy }
         : { ...initial, x: initial.x + dx, y: initial.y + dy });
+      if (resize) return;
+      const target = document.documentElement.hasAttribute("data-disable-window-snap") ? undefined
+        : snapTarget(point.clientX - left, point.clientY - top, view.width, view.height);
+      if (target === snap) return;
+      snap = target;
+      snapPreview.hidden = !snap;
+      if (snap) {
+        const { x, y, width, height } = placedBounds(win, snap);
+        snapPreview.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+        snapPreview.style.width = `${width}px`;
+        snapPreview.style.height = `${height}px`;
+        snapPreview.style.zIndex = String(win.z + 1);
+      }
     };
     const move = (next: PointerEvent) => {
       if (next.pointerId !== pointerId) return;
@@ -386,6 +429,8 @@ function bindGeometry(win: DesktopWindow, handle: HTMLElement, keyboard: HTMLBut
       if (next.type === "pointerup") point = next;
       cancelAnimationFrame(frame);
       position();
+      if (next.type === "pointerup" && snap) placeWindow(win, snap, restore);
+      if (!resize) snapPreview.hidden = true;
       handle.removeEventListener("pointermove", move);
       handle.removeEventListener("pointerup", finish);
       handle.removeEventListener("pointercancel", finish);
@@ -398,7 +443,7 @@ function bindGeometry(win: DesktopWindow, handle: HTMLElement, keyboard: HTMLBut
   });
 
   keyboard.addEventListener("keydown", (event) => {
-    if (win.restore) return;
+    if (win.placement?.layout === "maximize") return;
     const directions: Record<string, [number, number]> = {
       ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1],
     };
@@ -407,6 +452,10 @@ function bindGeometry(win: DesktopWindow, handle: HTMLElement, keyboard: HTMLBut
     const step = event.shiftKey ? 32 : 12;
     const [x, y] = directions[event.key];
     const bounds = win.bounds;
+    if (win.placement) {
+      win.placement = undefined;
+      syncPlacement(win);
+    }
     applyBounds(win, resize ? { ...bounds, width: bounds.width + x * step, height: bounds.height + y * step }
       : { ...bounds, x: bounds.x + x * step, y: bounds.y + y * step });
   });
@@ -519,7 +568,7 @@ function windowActions(win: DesktopWindow): MenuItem[] {
   if (win.minimized) return [{ label: "Close", action: () => win.close.click() }];
   return [
     { label: "Minimize", action: () => win.minimize.click() },
-    { label: win.restore ? "Restore" : "Maximize", action: () => win.maximize.click() },
+    { label: win.placement?.layout === "maximize" ? "Restore" : "Maximize", action: () => win.maximize.click() },
     null,
     { label: "Close", action: () => win.close.click() },
   ];
@@ -717,7 +766,7 @@ calendarButton.addEventListener("click", () => {
 new ResizeObserver(([entry]) => {
   view = { width: entry.contentRect.width, height: entry.contentRect.height };
   for (const win of windows.values()) {
-    applyBounds(win, win.restore ? maximizedBounds() : win.bounds);
+    applyBounds(win, win.placement ? placedBounds(win, win.placement.layout) : win.bounds);
   }
 }).observe(space);
 

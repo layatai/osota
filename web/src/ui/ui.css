@@ -27,6 +27,7 @@
 .ui-spacer { flex: 1 1 0; align-self: stretch; }
 .ui-divider { align-self: stretch; margin: 0; border: 0; border-top: 1px solid var(--line); }
 .ui-text { min-width: 0; }
+.ui-keyboard-shortcut { font: inherit; color: var(--muted); white-space: nowrap; }
 .ui-line-limit-1 { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 /* LazyVGrid with flexible columns takes the offered width, as in SwiftUI. */
 .ui-grid { display: grid; align-self: stretch; }

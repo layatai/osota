@@ -6,8 +6,9 @@ import {
 } from '../desktop-settings'
 import { defaultSettings as defaultCalendarSettings } from '../calendar/format'
 import { request, type AppContext, type AppInstance } from '../shared'
+import { windowLayouts } from '../window-layout'
 import {
-  Button, Color, ColorPicker, CommandMenu, ForEach, Form, HStack, Image, LabeledContent, List, mount as mountView, NavigationSplitView,
+  Button, Color, ColorPicker, CommandMenu, ForEach, Form, HStack, Image, KeyboardShortcutLabel, LabeledContent, List, mount as mountView, NavigationSplitView,
   Picker, ScrollView, Section, Slider, Spacer, state, Text, TextField, Toggle, View, VStack,
 } from '../ui'
 
@@ -171,6 +172,9 @@ export function mount(host: HTMLElement, _context: AppContext): AppInstance {
         Text(() => `Icons are ${desktop.value.dockIconSize} px. Windows keep clear of the dock at every size.`)
           .font('caption').foregroundStyle(Color.secondary),
       ).className('settings-group'),
+      Section('Windows',
+        Toggle('Snap windows to edges', bind(() => desktop.value.snapWindows, snapWindows => setDesktop({ snapWindows }))),
+      ).className('settings-group'),
     ),
   )
 
@@ -294,6 +298,9 @@ export function mount(host: HTMLElement, _context: AppContext): AppInstance {
           Text(action),
           Spacer(),
         ).frame({ maxWidth: Infinity })),
+      ).className('settings-group'),
+      Section('Window layouts',
+        ...windowLayouts.flat().flatMap(({ label, shortcut }) => shortcut ? [LabeledContent(label, KeyboardShortcutLabel(shortcut))] : []),
       ).className('settings-group'),
       Text('Each app’s shortcuts also appear beside its commands in the menu bar. Chrome keeps ⌘N, ⌘T and ⌘W for itself.')
         .font('caption').foregroundStyle(Color.secondary),

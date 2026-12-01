@@ -4,7 +4,7 @@
 import {
   ColorPicker, ContentUnavailableView, DatePicker, Form, Gauge, Grid, GridRow, Group, GroupBox, Image, Label, LabeledContent,
   LazyHGrid, Link, Menu, ProgressView, ScrollView, SecureField, Section,
-  Button, CommandMenu, Divider, DisclosureGroup, ForEach, mount, Picker, Slider, state, Stepper, Table, TableColumn, TabView,
+  Button, CommandMenu, Divider, DisclosureGroup, ForEach, KeyboardShortcutLabel, mount, Picker, Slider, state, Stepper, Table, TableColumn, TabView,
   Text, TextEditor, TextField, Toggle, VStack,
 } from "./index";
 import { appIcon } from "../icons";
@@ -144,12 +144,22 @@ results.disposeStopsUpdates = detached.textContent === "n=4" && !host.contains(e
   presented.value = true;
   const dialog = el.querySelector("dialog") as HTMLDialogElement;
   results.sheetOpens = dialog.open;
+  const closed = new Promise<void>((resolve) => dialog.addEventListener("close", () => resolve(), { once: true }));
   dialog.close();
-  await new Promise((resolve) => setTimeout(resolve)); // "close" fires on the next task
+  await closed;
   results.sheetCloseUpdatesBinding = !presented.binding.get();
   const menu = CommandMenu("File", Button("Save", () => {}).keyboardShortcut("s").disabled(() => level.value > 1), Divider());
   results.commandMenuReadsButtons = menu.items[0]?.label === "Save" && menu.items[0]?.shortcut?.key === "s" && menu.items[0]?.disabled?.() === true && menu.items[1] === null;
   done();
+}
+
+{
+  const key = state("ArrowLeft");
+  const { element, dispose } = mount(host, KeyboardShortcutLabel(() => ({ key: key.value, modifiers: ["option", "control"] })));
+  const initial = element.textContent === "⌃⌥←" && element.getAttribute("aria-label") === "control + option + Left Arrow";
+  key.value = "Enter";
+  results.keyboardShortcutLabel = initial && element.textContent === "⌃⌥↩";
+  dispose();
 }
 
 // Render smoke for components no app uses yet: each must build without throwing and keep its role.

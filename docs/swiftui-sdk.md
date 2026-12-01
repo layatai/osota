@@ -113,7 +113,7 @@ The ported Calculator in `web/src/apps/calculator.ts` is the full working exampl
 | Collections | `ForEach`, `List`, `Table` + `TableColumn` (single selection, keyboard row navigation, double-click or Enter to open) |
 | Presentation | `.sheet`, `.alert`, `.confirmationDialog`, `.contextMenu`, `.toolbar`, `.overlay` |
 | Events | `.onTapGesture(count:)`, `.onKeyPress`, `.onSubmit`, `.onChange(of:)`, `.onAppear`, `.onDisappear`, `.task`, `.keyboardShortcut`, `.focused`, `.onDrag`, `.dropDestination` |
-| Commands | `CommandMenu` reads `Button`s with `.keyboardShortcut` and `.disabled`, and `Divider()`s |
+| Commands | `CommandMenu` reads `Button`s with `.keyboardShortcut` and `.disabled`, and `Divider()`s. `KeyboardShortcutLabel` displays a shortcut without registering it. |
 
 `Image(systemName:)` draws Osota's own 16 px icons under SF Symbol names, with no Apple assets. Unknown names render empty. Three modifiers are Osota extensions with no SwiftUI equivalent: `.readOnly`, `.attribute` and `.className`. The last two exist for migration styling.
 
@@ -124,6 +124,7 @@ The menu bar follows macOS: the **Osota** menu (Search Apps… and the app list)
 - **When items are read:** each time a menu opens, so disabled states are always current.
 - **Shortcuts:** they run while focus is in that app's window. A disabled command leaves the key to the browser, so ⌘⌫ still deletes text in a field.
 - **Default Edit menu:** Undo, Redo, Cut, Copy, Paste and Select All, left to the browser's native keys. An app can replace it: Files uses the Edit menu for file copy and paste, and Calculator for copying the result.
+- **Shortcut labels:** `KeyboardShortcutLabel({ key: 'ArrowLeft', modifiers: ['control', 'option'] })` uses the same symbols as the menu bar. Pass a function to update it from state, or use it as the value in `LabeledContent`.
 - **Hovering:** once one menu is open, moving the pointer to another title switches to it.
 - **Shortcuts Chrome won't hand to the page:** ⌘N, ⌘T and ⌘W are reserved, so menus avoid them. Examples: New Note has no shortcut, and New Folder is ⇧⌘N.
 

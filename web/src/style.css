@@ -135,6 +135,7 @@ button:focus-visible, summary:focus-visible {
   color: #2f5140;
 }
 .menu-empty { color: var(--muted); }
+#window-links { max-height: calc(100dvh - var(--menubar-height) - 14px); overflow-y: auto; }
 
 .desktop-clock {
   font-size: var(--text-sm);
@@ -200,6 +201,15 @@ button:focus-visible, summary:focus-visible {
   border-radius: 3px;
   border-top: 1px solid #eef4cc91;
   background: linear-gradient(151deg, #c7dc92, #98b166 82%);
+}
+
+.window-snap-preview {
+  position: absolute;
+  inset: 0 auto auto 0;
+  pointer-events: none;
+  border: 2px solid color-mix(in srgb, var(--accent), white 45%);
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--accent) 28%, transparent);
 }
 
 .desktop-window {

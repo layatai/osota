@@ -2,8 +2,8 @@
 // Stored per browser (localStorage), like the calendar settings.
 
 export type Wallpaper = "atlantic" | "slate" | "moss" | "dusk";
-export type DesktopSettings = { accent: string; wallpaper: Wallpaper; dockIconSize: number; reduceTransparency: boolean };
-export const defaultDesktopSettings: DesktopSettings = { accent: "#375d4d", wallpaper: "atlantic", dockIconSize: 44, reduceTransparency: false };
+export type DesktopSettings = { accent: string; wallpaper: Wallpaper; dockIconSize: number; reduceTransparency: boolean; snapWindows: boolean };
+export const defaultDesktopSettings: DesktopSettings = { accent: "#375d4d", wallpaper: "atlantic", dockIconSize: 44, reduceTransparency: false, snapWindows: true };
 export const wallpapers: Record<Wallpaper, { label: string; css: string }> = {
   atlantic: { label: "Atlantic", css: "url('/atlantic.webp')" },
   slate: { label: "Slate", css: "linear-gradient(160deg, #3b4a55, #1d262b 70%)" },
@@ -18,6 +18,7 @@ export function loadDesktopSettings(): DesktopSettings {
     const saved = { ...defaultDesktopSettings, ...JSON.parse(localStorage.getItem(key) ?? "{}") } as DesktopSettings;
     if (!(saved.wallpaper in wallpapers)) saved.wallpaper = defaultDesktopSettings.wallpaper;
     saved.dockIconSize = Math.min(64, Math.max(32, Number(saved.dockIconSize) || 44));
+    saved.snapWindows = saved.snapWindows !== false;
     return saved;
   } catch {
     return { ...defaultDesktopSettings };
@@ -36,6 +37,7 @@ export function applyDesktopSettings(settings = loadDesktopSettings()) {
   root.setProperty("--dock-icon", `${settings.dockIconSize}px`);
   document.body.style.setProperty("--desktop-wallpaper", wallpapers[settings.wallpaper].css);
   document.documentElement.toggleAttribute("data-reduce-transparency", settings.reduceTransparency);
+  document.documentElement.toggleAttribute("data-disable-window-snap", !settings.snapWindows);
 }
 
 export type WebApp = { label: string; url: string };
