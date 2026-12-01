@@ -598,6 +598,7 @@ const openRemoteWindow: OpenRemoteWindow = (key, label, size, content, instance)
   const shortcut = button(label, () => { closeMenus(); focusWindow(win, true); });
   shortcut.className = "dock-item";
   shortcut.setAttribute("data-remote-dock", "");
+  shortcut.title = label;
   const caption = document.createElement("span");
   caption.className = "dock-label";
   caption.textContent = label;
@@ -617,6 +618,7 @@ const openRemoteWindow: OpenRemoteWindow = (key, label, size, content, instance)
       win.label = win.title.textContent = caption.textContent = title;
       win.element.setAttribute("aria-label", title);
       shortcut.setAttribute("aria-label", title);
+      shortcut.title = title;
       for (const [control, verb] of [[win.move, "Move"], [win.minimize, "Minimize"], [win.close, "Close"]] as const) {
         control.setAttribute("aria-label", `${verb} ${title}`);
         if (control !== win.move) control.title = `${verb} ${title}`;
@@ -861,4 +863,17 @@ void openApp("files", false);
 if (!compact.matches) void openApp("terminal", false);
 if (["127.0.0.1", "localhost", "[::1]"].includes(location.hostname) && new URLSearchParams(location.search).has("remote-windows-demo")) {
   void import("./remote-windows").then(({ startRemoteWindows }) => startRemoteWindows(openRemoteWindow));
+} else {
+  void fetch("/remote-desktop", { cache: "no-store" }).then(async (response) => {
+    if (response.status !== 204) return;
+    const unavailable: Command = { label: "Linux Apps unavailable", disabled: () => true, action() {} };
+    let commands: Command[] = [{ ...unavailable, label: "Connecting…" }];
+    const menu = makeMenu("Linux Apps", () => commands);
+    document.querySelector("#windows-menu")!.before(menu);
+    const { startRemoteWindows } = await import("./remote-windows");
+    startRemoteWindows(openRemoteWindow, (apps, launch) => {
+      commands = apps.length ? apps.map((app) => ({ label: `Open ${app.label}`, disabled: () => !launch, action: () => launch?.(app.id) })) : [unavailable];
+      if (menu.open) menu.querySelector(".menu-panel")!.replaceChildren(...menuItems(commands));
+    });
+  }).catch(() => {});
 }

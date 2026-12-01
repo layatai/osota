@@ -51,6 +51,7 @@ func TestOwnerAndTransportGuards(t *testing.T) {
 		{"different owner", "GET", origin + "/", "", "udp", "100.64.0.4:1234", 403},
 		{"wrong host", "GET", "https://other.example/", "", "tcp", "100.64.0.2:1234", 403},
 		{"terminal tcp", "CONNECT", origin + "/terminal", origin, "tcp", "100.64.0.2:1234", 421},
+		{"remote desktop discovery over tcp", "GET", origin + "/remote-desktop", "", "tcp", "100.64.0.2:1234", 204},
 		{"remote desktop tcp", "CONNECT", origin + "/remote-desktop", origin, "tcp", "100.64.0.2:1234", 421},
 		{"remote desktop different owner", "CONNECT", origin + "/remote-desktop", origin, "udp", "100.64.0.4:1234", 403},
 	} {

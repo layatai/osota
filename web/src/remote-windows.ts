@@ -13,7 +13,8 @@ type WindowInfo = {
   state: "ready" | "unavailable";
   can: { input: boolean; resize: boolean; requestClose: boolean };
 };
-type Snapshot = { id: string; generation: string; mode: "managed" | "shared"; windows: WindowInfo[] };
+type RemoteApp = { id: string; label: string };
+type Snapshot = { id: string; generation: string; mode: "managed" | "shared"; apps: RemoteApp[]; windows: WindowInfo[] };
 type Message = { version?: number; snapshot?: Snapshot; event?: { upsert?: WindowInfo; remove?: string }; reply?: number; error?: string };
 type Command = { kind: string; window: string; [key: string]: string | number };
 type Attachment = {
@@ -44,17 +45,19 @@ export function contentPoint(x: number, y: number, box: Size & { left: number; t
   if (u >= 0 && u < 1 && v >= 0 && v < 1) return { x: u * logical.width, y: v * logical.height };
 }
 
-export function startRemoteWindows(openWindow: OpenRemoteWindow) {
+export function startRemoteWindows(openWindow: OpenRemoteWindow, publishApps?: (apps: RemoteApp[], launch?: (id: string) => void) => void) {
   const notice = document.createElement("div");
   notice.className = "remote-notice";
   notice.setAttribute("role", "status");
   document.querySelector(".desktop")!.append(notice);
   if (typeof WebTransport === "undefined") {
+    publishApps?.([]);
     notice.textContent = "Remote windows require WebTransport.";
     return;
   }
   const views = new Map<string, View>();
   const dismissed = new Set<string>();
+  const pending = new Map<number, string>();
   let snapshot: Snapshot | undefined;
   let attached: Attachment | undefined;
   let retry = 0;
@@ -66,13 +69,16 @@ export function startRemoteWindows(openWindow: OpenRemoteWindow) {
     view.drawnRevision = undefined;
     if (view.canvas.width || view.canvas.height) view.canvas.width = view.canvas.height = 0;
   };
+  function stopWatch(view: View) {
+    if (view.watch !== undefined) attached?.send({ unwatch: view.info.id });
+    view.watch = undefined;
+    resetFrame(view);
+  }
   function syncWatch(view: View) {
     const id = view.info.id;
     const visible = !document.hidden && view.canvas.getClientRects().length > 0;
     if (!visible || !attached || view.info.state !== "ready") {
-      if (view.watch !== undefined) attached?.send({ unwatch: id });
-      view.watch = undefined;
-      resetFrame(view);
+      stopWatch(view);
     } else if (view.watch === undefined) {
       view.streamFailed = false;
       view.watch = attached.send({ watch: id });
@@ -82,7 +88,8 @@ export function startRemoteWindows(openWindow: OpenRemoteWindow) {
   function upsert(info: WindowInfo) {
     const existing = views.get(info.id);
     if (existing) {
-      if (existing.info.content.revision !== info.content.revision) resetFrame(existing);
+      // Frames and window events use separate streams; get a fresh first frame at the new size.
+      if (existing.info.content.revision !== info.content.revision) stopWatch(existing);
       if (existing.info.can.input && !info.can.input) command(info.id, "releaseInput");
       existing.info = info;
       existing.shell.rename(info.title);
@@ -120,12 +127,13 @@ export function startRemoteWindows(openWindow: OpenRemoteWindow) {
         command(info.id, "key", { code: event.code, phase });
       });
       canvas.addEventListener(`pointer${phase}` as "pointerdown" | "pointerup", (event) => {
-        if (!liveInput() || !event.isPrimary || event.button !== 0) return;
+        if (!liveInput() || !event.isPrimary || event.button < 0 || event.button > 2) return;
         const point = contentPoint(event.clientX, event.clientY, canvas.getBoundingClientRect(), canvas, view.info.content);
         if (!point) {
           if (phase === "up") release();
           return;
         }
+        event.preventDefault();
         if (phase === "down") {
           canvas.focus({ preventScroll: true });
           command(info.id, "focus");
@@ -135,13 +143,52 @@ export function startRemoteWindows(openWindow: OpenRemoteWindow) {
       });
     }
     canvas.addEventListener("pointercancel", release);
-    const observer = new ResizeObserver(() => syncWatch(view));
+    canvas.addEventListener("contextmenu", (event) => { if (liveInput()) event.preventDefault(); });
+    let pointerFrame = 0;
+    canvas.addEventListener("pointermove", (event) => {
+      if (snapshot?.mode !== "managed" || !event.isPrimary || !liveInput() || document.activeElement !== canvas) return;
+      cancelAnimationFrame(pointerFrame);
+      pointerFrame = requestAnimationFrame(() => {
+        if (!liveInput() || document.activeElement !== canvas) return;
+        const point = contentPoint(event.clientX, event.clientY, canvas.getBoundingClientRect(), canvas, view.info.content);
+        if (point) command(info.id, "pointer", { ...point, phase: "move", revision: view.info.content.revision });
+      });
+    });
+    canvas.addEventListener("wheel", (event) => {
+      if (snapshot?.mode !== "managed" || !liveInput()) return;
+      const point = contentPoint(event.clientX, event.clientY, canvas.getBoundingClientRect(), canvas, view.info.content);
+      if (!point) return;
+      event.preventDefault();
+      canvas.focus({ preventScroll: true });
+      command(info.id, "focus");
+      command(info.id, "scroll", { ...point, deltaY: event.deltaY, revision: view.info.content.revision });
+    }, { passive: false });
+    let resizeTimer = 0;
+    let lastBox = "";
+    const observer = new ResizeObserver(() => {
+      syncWatch(view);
+      const connection = attached;
+      if (!view.info.can.resize || !connection) return;
+      const { clientWidth, clientHeight } = canvas;
+      if (!clientWidth || !clientHeight) return;
+      const box = `${clientWidth}x${clientHeight}`;
+      if (lastBox ? lastBox !== box : view.info.state === "unavailable") {
+        clearTimeout(resizeTimer);
+        resizeTimer = window.setTimeout(() => {
+          if (attached === connection && canvas.getClientRects().length && view.info.can.resize) command(info.id, "resize", {
+            width: Math.max(120, Math.min(1440, clientWidth)), height: Math.max(80, Math.min(900, clientHeight)),
+          });
+        }, 200);
+      }
+      lastBox = box;
+    });
     const key = JSON.stringify([snapshot!.id, snapshot!.generation, info.id]);
     const shell = openWindow(key, info.title, info.content, panel, {
       activate: () => canvas.focus({ preventScroll: true }),
       canClose() {
         if (snapshot?.mode === "managed" && view.info.can.requestClose) {
-          command(info.id, "requestClose");
+          const id = command(info.id, "requestClose");
+          if (id !== undefined) pending.set(id, "Could not close the Linux app.");
           return false;
         }
         dismissed.add(info.id);
@@ -150,8 +197,9 @@ export function startRemoteWindows(openWindow: OpenRemoteWindow) {
       dispose() {
         release();
         views.delete(info.id);
-        if (view.watch !== undefined) attached?.send({ unwatch: info.id });
-        resetFrame(view);
+        stopWatch(view);
+        clearTimeout(resizeTimer);
+        cancelAnimationFrame(pointerFrame);
         observer.disconnect();
       },
     });
@@ -167,6 +215,10 @@ export function startRemoteWindows(openWindow: OpenRemoteWindow) {
     for (const [id, view] of views) if (replace || !present.has(id)) view.shell.remove();
     snapshot = next;
     attached = connection;
+    publishApps?.(next.apps, (app) => {
+      const request = attached?.send({ command: { kind: "launch", window: "", app } });
+      if (request !== undefined) pending.set(request, "Could not launch the Linux app.");
+    });
     for (const window of next.windows) upsert(window);
   }
 
@@ -271,8 +323,11 @@ export function startRemoteWindows(openWindow: OpenRemoteWindow) {
               reconcile(msg.snapshot, connection);
             } else if (msg.event?.upsert) upsert(msg.event.upsert);
             else if (msg.event?.remove) views.get(msg.event.remove)?.shell.remove();
-            else if (msg.error) {
-              const failed = [...views.values()].find((view) => view.watch === msg.reply);
+            else if (msg.reply !== undefined) {
+              const error = pending.get(msg.reply);
+              pending.delete(msg.reply);
+              if (error) notice.textContent = msg.error ? error : "";
+              const failed = msg.error && [...views.values()].find((view) => view.watch === msg.reply);
               if (failed) {
                 failed.streamFailed = true;
                 resetFrame(failed);
@@ -288,6 +343,8 @@ export function startRemoteWindows(openWindow: OpenRemoteWindow) {
     } finally {
       clearTimeout(timeout);
       attached = undefined;
+      pending.clear();
+      publishApps?.(snapshot?.apps ?? []);
       transport?.close();
       for (const view of views.values()) syncWatch(view);
       if (!stopped) {

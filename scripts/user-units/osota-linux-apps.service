@@ -1,0 +1,15 @@
+[Unit]
+Description=Osota headless Linux Apps
+
+[Service]
+UMask=0077
+NoNewPrivileges=true
+RuntimeDirectory=osota-linux-apps
+RuntimeDirectoryMode=0700
+ExecStartPre=/usr/bin/rm -f %t/osota-linux-apps/desktop.sock
+ExecStart=%h/.local/share/osota/current/osota linux-apps -socket %t/osota-linux-apps/desktop.sock -apps %h/.local/state/osota/data/app/linux-apps.json -workspace %h/.local/state/osota/data/workspace
+Restart=on-failure
+RestartSec=3s
+
+[Install]
+WantedBy=default.target

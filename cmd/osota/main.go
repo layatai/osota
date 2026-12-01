@@ -44,6 +44,13 @@ func main() {
 		err = terminal.Serve(ctx, terminal.Config{
 			Socket: *socket, Workspace: *dir, LoginShell: *loginShell, Tmux: os.Getenv("OSOTA_TMUX"),
 		})
+	} else if len(os.Args) > 1 && os.Args[1] == "linux-apps" {
+		flags := flag.NewFlagSet("linux-apps", flag.ExitOnError)
+		socket := flags.String("socket", "", "private Unix socket for the desktop gateway")
+		apps := flags.String("apps", "", "path to the Linux Apps allowlist")
+		workspace := flags.String("workspace", "", "initial working directory")
+		_ = flags.Parse(os.Args[2:])
+		err = remotedesktop.ServeX11(ctx, remotedesktop.X11Config{Socket: *socket, AppsFile: *apps, Workspace: *workspace})
 	} else {
 		err = serve(ctx, os.Args[1:])
 	}
@@ -71,11 +78,15 @@ func serve(ctx context.Context, args []string) error {
 	listen.StringVar(&cfg.key, "key", "", "TLS key file")
 	listen.BoolVar(&cfg.dev, "dev", false, "allow the local loopback preview")
 	remoteDemo := listen.Bool("remote-windows-demo", false, "enable the synthetic remote desktop fixture in the loopback preview")
+	desktopSocket := listen.String("remote-desktop-socket", os.Getenv("OSOTA_REMOTE_DESKTOP_SOCKET"), "optional private Linux Apps agent socket")
 	if err := listen.Parse(args); err != nil {
 		return err
 	}
 	if *remoteDemo && !cfg.dev {
 		return errors.New("remote windows demo requires -dev")
+	}
+	if *desktopSocket != "" && (*remoteDemo || !filepath.IsAbs(*desktopSocket)) {
+		return errors.New("remote desktop needs an absolute agent socket and cannot run with the demo")
 	}
 	if cfg.socket == "" {
 		cfg.socket = filepath.Join(cfg.data, "run", "terminal.sock")
@@ -122,6 +133,9 @@ func serve(ctx context.Context, args []string) error {
 		return err
 	}
 	privatePaths := []string{cfg.data, filepath.Join(filepath.Dir(cfg.data), "config"), cfg.cert, cfg.key, cfg.assets}
+	if *desktopSocket != "" {
+		privatePaths = append(privatePaths, filepath.Dir(*desktopSocket))
+	}
 	if executable, err := os.Executable(); err == nil {
 		privatePaths = append(privatePaths, executable)
 	}
@@ -172,6 +186,9 @@ func serve(ctx context.Context, args []string) error {
 	mux.HandleFunc("CONNECT /terminal", serveTerminal(wt, cfg.socket))
 	if *remoteDemo {
 		mux.HandleFunc("CONNECT /remote-desktop", remotedesktop.Handler(wt, remotedesktop.NewDemo()))
+	} else if *desktopSocket != "" {
+		mux.HandleFunc("GET /remote-desktop", func(w http.ResponseWriter, _ *http.Request) { reply(w, nil, nil) })
+		mux.HandleFunc("CONNECT /remote-desktop", remotedesktop.Handler(wt, remotedesktop.LocalBackend(*desktopSocket)))
 	}
 	mux.HandleFunc("GET /manifest.webmanifest", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/manifest+json")
@@ -265,7 +282,7 @@ func protect(host, origin string, dev bool, authorise func(*http.Request, string
 			http.Error(w, "Same-origin request required", http.StatusForbidden)
 			return
 		}
-		if !isQUIC && (r.URL.Path == "/terminal" || r.URL.Path == "/browser-render" || r.URL.Path == "/remote-desktop" || (!dev && strings.HasPrefix(r.URL.Path, "/api/"))) {
+		if !isQUIC && (r.URL.Path == "/terminal" || r.URL.Path == "/browser-render" || (r.Method == http.MethodConnect && r.URL.Path == "/remote-desktop") || (!dev && strings.HasPrefix(r.URL.Path, "/api/"))) {
 			http.Error(w, "An HTTP/3 connection is required", http.StatusMisdirectedRequest)
 			return
 		}

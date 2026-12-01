@@ -1,6 +1,6 @@
 # Remote windows: platform-neutral protocol
 
-Status: the gateway and browser contract run in a [loopback-only demo](../README.md#preview-the-remote-windows-protocol). No native adapter has shipped. Linux is the first adapter; Windows and macOS are later targets.
+Status: [Linux Apps](../README.md#linux-apps) supports an opt-in managed X11 session. The [loopback-only demo](../README.md#preview-the-remote-windows-protocol) still exercises the shared-session contract. Native Wayland, Windows, and macOS are later targets.
 
 ## Boundary
 
@@ -65,13 +65,13 @@ The adapter maps these operations to its native APIs. Unsupported actions must b
 
 `CONNECT /remote-desktop` uses WebTransport. The client opens the first bidirectional stream and sends `{"version":1}`. The server replies with `{"version":1,"snapshot":{…}}`. Control messages are newline-delimited JSON. The client sends an increasing, nonzero `uint32` `id` with exactly one of `command`, `watch` (window ID), or `unwatch` (window ID). The server sends `{ "reply": id }` with an optional typed `error`, and sends window changes as `event.upsert` or `event.remove`.
 
-For each accepted watch, the server opens a unidirectional stream. It starts with the watch request ID (`uint32`, big-endian). Each frame starts with four big-endian `uint32`s: content revision, pixel width, pixel height, and PNG byte length; the PNG bytes follow. The preview bounds frames at 4096 × 4096 and 4 MiB. It supports one viewer/controller and tests focus, primary-pointer input, key events, and release. It does not implement launch, native resize, or native input.
+For each accepted watch, the server opens a unidirectional stream. It starts with the watch request ID (`uint32`, big-endian). Each frame starts with four big-endian `uint32`s: content revision, pixel width, pixel height, and PNG byte length; the PNG bytes follow. The protocol bounds frames at 4096 × 4096 and 4 MiB, with one viewer/controller. The X11 agent limits the private display to 1440 × 900 and samples visible windows at up to 10 Hz, skipping unchanged pixels. It implements allowlisted launch, focus, resize, pointer/scroll, keyboard, and cooperative close. Closing a native window uses `WM_DELETE_WINDOW` when available; it never kills the process.
 
 ## Adapters and rollout
 
 | Platform | Starting adapter | Constraints |
 |---|---|---|
-| Linux | Xpra seamless X11; prototype its experimental [native Wayland backend](https://github.com/Xpra-org/xpra/blob/master/docs/Usage/Seamless.md). | Verify two independent windows and transient dialogs. If Xpra works only as a standalone HTML5 client, use it to validate the backend, not as the Osota wire protocol. Verify that the adapter can extract independent window frames before choosing how to decode and re-encode them. |
+| Linux | Private Xvfb with XComposite capture and XTEST input, behind the existing agent boundary. | Chosen over reimplementing an Xpra client. X11 apps and X11 toolkit modes are supported. Native Wayland still needs a separate compositor adapter; [Xpra's experimental Wayland backend](https://github.com/Xpra-org/xpra/blob/master/docs/Usage/Seamless.md) remains a candidate. |
 | Windows | An agent in the signed-in user's interactive session, using [Windows Graphics Capture](https://learn.microsoft.com/en-us/windows/uwp/audio-video-camera/screen-capture) for selected windows. | Start view-only. [SendInput](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-sendinput) is subject to UIPI; do not promise control of elevated windows or secure desktops. Treat RemoteApp or a managed session as a later adapter. |
 | macOS | A signed-in user agent using [ScreenCaptureKit](https://developer.apple.com/documentation/screencapturekit) for selected windows. | Capture needs Screen Recording permission. Validate input/window management separately with [Accessibility authorization](https://developer.apple.com/documentation/applicationservices/1459186-axisprocesstrustedwithoptions). Do not promise headless sessions or controllability of every captured window. |
 

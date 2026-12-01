@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"time"
 
@@ -174,6 +175,35 @@ func errorCode(err error) string {
 	return ErrUnavailable.Error()
 }
 
+func validFrame(width, height, length uint32) bool {
+	return width > 0 && width <= maxPixels && height > 0 && height <= maxPixels && length > 0 && length <= maxPNG
+}
+
+func writeFrame(w io.Writer, frame Frame) error {
+	if len(frame.PNG) > maxPNG || !validFrame(frame.Width, frame.Height, uint32(len(frame.PNG))) {
+		return ErrUnavailable
+	}
+	header := [4]uint32{frame.Revision, frame.Width, frame.Height, uint32(len(frame.PNG))}
+	if err := binary.Write(w, binary.BigEndian, header); err != nil {
+		return err
+	}
+	_, err := w.Write(frame.PNG)
+	return err
+}
+
+func readFrame(r io.Reader) (Frame, error) {
+	var header [4]uint32
+	if err := binary.Read(r, binary.BigEndian, &header); err != nil {
+		return Frame{}, err
+	}
+	if !validFrame(header[1], header[2], header[3]) {
+		return Frame{}, ErrUnavailable
+	}
+	frame := Frame{header[0], header[1], header[2], make([]byte, header[3])}
+	_, err := io.ReadFull(r, frame.PNG)
+	return frame, err
+}
+
 func sendFrames(ctx context.Context, session *webtransport.Session, watchID uint32, frames <-chan Frame) {
 	stream, err := session.OpenUniStreamSync(ctx)
 	if err != nil {
@@ -190,14 +220,7 @@ func sendFrames(ctx context.Context, session *webtransport.Session, watchID uint
 		case <-ctx.Done():
 			return
 		case frame, ok := <-frames:
-			if !ok || len(frame.PNG) == 0 || len(frame.PNG) > maxPNG || frame.Width == 0 || frame.Width > maxPixels || frame.Height == 0 || frame.Height > maxPixels {
-				return
-			}
-			header := [4]uint32{frame.Revision, frame.Width, frame.Height, uint32(len(frame.PNG))}
-			if stream.SetWriteDeadline(time.Now().Add(5*time.Second)) != nil || binary.Write(stream, binary.BigEndian, header) != nil {
-				return
-			}
-			if _, err := stream.Write(frame.PNG); err != nil {
+			if !ok || stream.SetWriteDeadline(time.Now().Add(5*time.Second)) != nil || writeFrame(stream, frame) != nil {
 				return
 			}
 		}
