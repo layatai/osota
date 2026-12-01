@@ -4,7 +4,31 @@ import (
 	"bytes"
 	"image"
 	"testing"
+
+	x "github.com/jezek/xgb/xproto"
 )
+
+func TestPopupOwnershipFollowsNestedMenus(t *testing.T) {
+	const owner x.Window = 1
+	parents := map[x.Window]x.Window{
+		2: owner, 3: 2, 4: 3, 5: 4, // Four levels of the owner's menu.
+		6: 0, 7: 6, // Same-client fallback when the first popup has no hint.
+		8: 9, 9: 8, // Invalid cycle.
+		10: 11, 12: 10, // A different top-level or invalid popup.
+	}
+	lookup := func(id x.Window) (x.Window, bool) {
+		parent, ok := parents[id]
+		return parent, ok
+	}
+	for _, test := range []struct {
+		id   x.Window
+		want bool
+	}{{0, false}, {owner, false}, {2, true}, {5, true}, {7, true}, {8, false}, {12, false}} {
+		if got := popupBelongsTo(owner, test.id, lookup); got != test.want {
+			t.Errorf("popup %d: got %v, want %v", test.id, got, test.want)
+		}
+	}
+}
 
 func TestBlendPopupClipsToDestinationArea(t *testing.T) {
 	base := bytes.Repeat([]byte{20, 40, 60, 0}, 6)

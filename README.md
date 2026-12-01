@@ -92,7 +92,7 @@ Linux Apps is opt-in. It launches allowlisted X11 applications in a private, hea
    Environment=OSOTA_REMOTE_DESKTOP_SOCKET=%t/osota-linux-apps/desktop.sock
    ```
 
-The [remote windows protocol](docs/remote-windows.md) also defines the boundary for future Wayland, Windows, and macOS adapters. Native dropdowns are drawn inside their app window and clipped at its edges. Modal dialogs block their parent window without blocking other apps. Native Wayland apps, desktop sharing, clipboard, audio, and software keyboard or IME input are not supported by this X11 adapter. The [native Wayland preview](docs/wayland-preview.md) can be enabled in the same Apps drawer without replacing X11.
+The [remote windows protocol](docs/remote-windows.md) also defines the boundary for future Wayland, Windows, and macOS adapters. Native dropdowns and nested submenus are drawn inside their app window and clipped at its edges. Modal dialogs block their parent window without blocking other apps. Native Wayland apps, desktop sharing, clipboard, audio, and software keyboard or IME input are not supported by this X11 adapter. The [native Wayland preview](docs/wayland-preview.md) can be enabled in the same Apps drawer without replacing X11.
 
 ### Show installed Linux apps
 

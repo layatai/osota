@@ -26,16 +26,40 @@ func (d *x11Desktop) ownerClient(owner x.Window) (res.Client, bool) {
 }
 
 func (d *x11Desktop) isPopup(owner, id x.Window, client res.Client) bool {
-	if id == owner || uint32(id)&^client.ResourceMask != client.ResourceBase {
+	return popupBelongsTo(owner, id, func(id x.Window) (x.Window, bool) {
+		if uint32(id)&^client.ResourceMask != client.ResourceBase {
+			return 0, false
+		}
+		attrs, err := x.GetWindowAttributes(d.conn, id).Reply()
+		if err != nil || !attrs.OverrideRedirect || attrs.MapState != x.MapStateViewable || attrs.Class != x.WindowClassInputOutput {
+			return 0, false
+		}
+		parent := d.property(id, x.AtomWmTransientFor)
+		if len(parent) < 4 {
+			return 0, true // Toolkits can omit the hint; the same-client check still applies.
+		}
+		hint := x.Window(xgb.Get32(parent))
+		return hint, hint != 0
+	})
+}
+
+func popupBelongsTo(owner, id x.Window, popupParent func(x.Window) (x.Window, bool)) bool {
+	if id == owner || id == 0 {
 		return false
 	}
-	attrs, err := x.GetWindowAttributes(d.conn, id).Reply()
-	if err != nil || !attrs.OverrideRedirect || attrs.MapState != x.MapStateViewable || attrs.Class != x.WindowClassInputOutput {
-		return false
+	seen := make(map[x.Window]struct{})
+	for id != owner {
+		if _, cycle := seen[id]; cycle {
+			return false
+		}
+		seen[id] = struct{}{}
+		parent, ok := popupParent(id)
+		if !ok || parent == 0 {
+			return ok
+		}
+		id = parent
 	}
-	// A toolkit often omits WM_TRANSIENT_FOR on menus, but respect it when present.
-	parent := d.property(id, x.AtomWmTransientFor)
-	return len(parent) < 4 || x.Window(xgb.Get32(parent)) == owner
+	return true
 }
 
 func (d *x11Desktop) ownedPopup(owner, id x.Window) bool {
