@@ -678,7 +678,7 @@ document.addEventListener("keydown", (event) => {
 const launcher = document.querySelector<HTMLDialogElement>("#launcher")!;
 const launcherInput = document.querySelector<HTMLInputElement>("#launcher-input")!;
 const launcherResults = document.querySelector<HTMLUListElement>("#launcher-results")!;
-type LauncherApp = { label: string; icon: () => HTMLElement; open: () => void; isOpen?: () => boolean };
+type LauncherApp = { label: string; icon: () => HTMLElement; open: () => void; isOpen?: () => boolean; hint?: string; disabled?: boolean };
 const builtInApps: LauncherApp[] = names.map((name) => ({
   label: apps[name].label,
   icon: () => appIcon(name),
@@ -689,6 +689,7 @@ const webAppDock = document.createElement("div");
 webAppDock.className = "dock-web-apps";
 dock.append(webAppDock);
 let webApps: LauncherApp[] = [];
+let remoteApps: LauncherApp[] = [];
 let matches: LauncherApp[] = [];
 let selected = 0;
 
@@ -722,7 +723,7 @@ function renderLauncher() {
     if (label.split(" ").some((word) => word.startsWith(query))) return 1;
     return label.includes(query) ? 2 : -1;
   };
-  matches = [...builtInApps, ...webApps].filter((app) => score(app) >= 0).sort((a, b) => score(a) - score(b));
+  matches = [...builtInApps, ...remoteApps, ...webApps].filter((app) => score(app) >= 0).sort((a, b) => score(a) - score(b));
   selected = Math.min(selected, Math.max(0, matches.length - 1));
   launcherResults.replaceChildren(...matches.map((app, i) => {
     const option = document.createElement("li");
@@ -730,12 +731,13 @@ function renderLauncher() {
     option.className = "launcher-option";
     option.setAttribute("role", "option");
     option.setAttribute("aria-selected", String(i === selected));
+    if (app.disabled) option.setAttribute("aria-disabled", "true");
     const label = document.createElement("span");
     label.className = "launcher-label";
     label.textContent = app.label;
     const hint = document.createElement("span");
     hint.className = "launcher-hint";
-    hint.textContent = app.isOpen?.() ? "Open" : "";
+    hint.textContent = app.isOpen?.() ? "Open" : app.hint ?? "";
     option.append(app.icon(), label, hint);
     option.addEventListener("pointermove", () => { if (selected !== i) { selected = i; renderLauncher(); } });
     option.addEventListener("click", () => launch(app));
@@ -762,11 +764,21 @@ function openLauncher() {
 }
 
 function launch(app: LauncherApp) {
+  if (app.disabled) return;
   launcher.close();
   app.open();
 }
 
 document.querySelector("#launcher-button")!.addEventListener("click", openLauncher);
+const dockLauncher = button("Search Apps", openLauncher);
+dockLauncher.className = "dock-item";
+dockLauncher.setAttribute("aria-haspopup", "dialog");
+dockLauncher.setAttribute("aria-controls", launcher.id);
+const launcherCaption = document.createElement("span");
+launcherCaption.className = "dock-label";
+launcherCaption.textContent = "Apps";
+dockLauncher.append(appIcon("launcher"), launcherCaption);
+dock.prepend(dockLauncher);
 // Capture phase so ⌘K works while Terminal or the editor has focus. Ctrl+K is left alone: it is kill-line in the shell.
 document.addEventListener("keydown", (event) => {
   if (event.metaKey && !event.ctrlKey && !event.altKey && event.key.toLowerCase() === "k") {
@@ -866,14 +878,16 @@ if (["127.0.0.1", "localhost", "[::1]"].includes(location.hostname) && new URLSe
 } else {
   void fetch("/remote-desktop", { cache: "no-store" }).then(async (response) => {
     if (response.status !== 204) return;
-    const unavailable: Command = { label: "Linux Apps unavailable", disabled: () => true, action() {} };
-    let commands: Command[] = [{ ...unavailable, label: "Connecting…" }];
-    const menu = makeMenu("Linux Apps", () => commands);
-    document.querySelector("#windows-menu")!.before(menu);
     const { startRemoteWindows } = await import("./remote-windows");
     startRemoteWindows(openRemoteWindow, (apps, launch) => {
-      commands = apps.length ? apps.map((app) => ({ label: `Open ${app.label}`, disabled: () => !launch, action: () => launch?.(app.id) })) : [unavailable];
-      if (menu.open) menu.querySelector(".menu-panel")!.replaceChildren(...menuItems(commands));
+      remoteApps = apps.map((app) => ({
+        label: app.label,
+        icon: () => appIcon("web", app.label),
+        open: () => launch?.(app.id),
+        disabled: !launch,
+        hint: launch ? "Linux app" : "Disconnected",
+      }));
+      if (launcher.open) renderLauncher();
     });
   }).catch(() => {});
 }

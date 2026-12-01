@@ -492,6 +492,11 @@ button:focus-visible, summary:focus-visible {
 .app-icon--editor { --tile-a: #e4ded4; --tile-b: #b5a995; --symbol: #fdf8e9; }
 .app-icon--notes { --tile-a: #e8bf72; --tile-b: #b78d4c; --symbol: #fff0c5; }
 .app-icon--calculator { --tile-a: #9d97aa; --tile-b: #6c677c; --symbol: #eee7ee; }
+.app-icon--launcher { --tile-a: #8298a2; --tile-b: #3e5664; --symbol: #f0f6ff; }
+.app-icon--launcher .app-symbol {
+  width: 64%; aspect-ratio: 1;
+  background: radial-gradient(circle, currentColor 36%, transparent 42%) center / calc(100% / 3) calc(100% / 3);
+}
 .app-icon--web { --tile-a: #607d8d; --tile-b: #354d62; --symbol: #f0f6ff; }
 .app-icon--web .app-symbol { font-size: calc(var(--size) * .45); font-weight: 650; line-height: 1; }
 .app-favicon { display: block; width: calc(var(--size) * .72); height: calc(var(--size) * .72); object-fit: contain; }
@@ -633,6 +638,7 @@ button:focus-visible, summary:focus-visible {
 .launcher-option[aria-selected="true"] { color: #fff; background: var(--accent); }
 .launcher-hint { margin-inline-start: auto; color: var(--muted); font-size: var(--text-xs); }
 .launcher-option[aria-selected="true"] .launcher-hint { color: #e3efe6; }
+.launcher-option[aria-disabled="true"] { cursor: default; }
 .launcher-empty { padding: var(--space-3) var(--space-2); color: var(--muted); }
 
 /* Global menu bar items: label on the left, shortcut on the right, as on macOS. */

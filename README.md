@@ -85,14 +85,14 @@ Linux Apps is opt-in. It launches allowlisted X11 applications in a private, hea
    ```
 
 3. Copy [`osota-linux-apps.service`](scripts/user-units/osota-linux-apps.service) to `~/.config/systemd/user/` and run `systemctl --user daemon-reload && systemctl --user enable --now osota-linux-apps.service`.
-4. Add this drop-in with `systemctl --user edit osota.service`, then restart `osota.service` and reload the web desktop. Choose an app from **Linux Apps**.
+4. Add this drop-in with `systemctl --user edit osota.service`, then restart `osota.service` and reload the web desktop. Open **Apps** from the Dock (or press ⌘K), then choose an entry marked **Linux app**.
 
    ```ini
    [Service]
    Environment=OSOTA_REMOTE_DESKTOP_SOCKET=%t/osota-linux-apps/desktop.sock
    ```
 
-The [remote windows protocol](docs/remote-windows.md) also defines the boundary for future Wayland, Windows, and macOS adapters. Native Wayland apps, desktop sharing, clipboard, audio, some pop-up menus, and software keyboard or IME input are not supported by this X11 adapter.
+The [remote windows protocol](docs/remote-windows.md) also defines the boundary for future Wayland, Windows, and macOS adapters. Native dropdowns are drawn inside their app window and clipped at its edges. Native Wayland apps, desktop sharing, clipboard, audio, and software keyboard or IME input are not supported by this X11 adapter.
 
 ## Build
 

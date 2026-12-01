@@ -1,6 +1,6 @@
 import type { AppName } from "./shared";
 
-export function appIcon(app: AppName | "web", label = "", url = ""): HTMLSpanElement {
+export function appIcon(app: AppName | "web" | "launcher", label = "", url = ""): HTMLSpanElement {
   const tile = document.createElement("span");
   tile.className = `app-icon app-icon--${app}`;
   tile.setAttribute("aria-hidden", "true");
