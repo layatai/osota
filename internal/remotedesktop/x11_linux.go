@@ -148,7 +148,7 @@ func ServeX11(ctx context.Context, cfg X11Config) error {
 		return err
 	}
 	atoms := make(map[string]x.Atom)
-	for _, name := range []string{"_OSOTA_REMOTE_ID", "_NET_WM_NAME", "WM_PROTOCOLS", "WM_DELETE_WINDOW"} {
+	for _, name := range []string{"_OSOTA_REMOTE_ID", "_NET_WM_NAME", "_NET_WM_ICON", "_NET_WM_STATE", "_NET_WM_STATE_MODAL", "WM_PROTOCOLS", "WM_DELETE_WINDOW"} {
 		atom, err := x.InternAtom(conn, false, uint16(len(name)), name).Reply()
 		if err != nil {
 			return err
@@ -208,9 +208,12 @@ func (d *x11Desktop) property(id x.Window, atom x.Atom) []byte {
 }
 
 func (d *x11Desktop) protocolClose(id x.Window) bool {
-	atoms := d.property(id, d.atoms["WM_PROTOCOLS"])
+	return containsAtom(d.property(id, d.atoms["WM_PROTOCOLS"]), d.atoms["WM_DELETE_WINDOW"])
+}
+
+func containsAtom(atoms []byte, atom x.Atom) bool {
 	for len(atoms) >= 4 {
-		if x.Atom(xgb.Get32(atoms)) == d.atoms["WM_DELETE_WINDOW"] {
+		if x.Atom(xgb.Get32(atoms)) == atom {
 			return true
 		}
 		atoms = atoms[4:]
@@ -239,7 +242,8 @@ func (d *x11Desktop) scan() (map[string]nativeWindow, []string, error) {
 		if len(title) == 0 {
 			title = d.property(xid, x.AtomWmName)
 		}
-		if len(title) == 0 && len(d.property(xid, x.AtomWmClass)) == 0 {
+		class := d.property(xid, x.AtomWmClass)
+		if len(title) == 0 && len(class) == 0 {
 			continue
 		}
 		label := strings.TrimSpace(strings.ToValidUTF8(string(title), "�"))
@@ -262,17 +266,22 @@ func (d *x11Desktop) scan() (map[string]nativeWindow, []string, error) {
 			parent = x.Window(xgb.Get32(value))
 		}
 		content := Content{Width: uint32(geometry.Width), Height: uint32(geometry.Height), Revision: 1}
+		var icon string
 		if old, ok := d.windows[id]; ok {
+			icon = old.IconPNG
 			content.Revision = old.Content.Revision
 			if old.Content.Width != content.Width || old.Content.Height != content.Height {
 				content.Revision++
 			}
+		} else {
+			icon = d.windowIcon(xid, class)
 		}
 		state := "ready"
 		if content.Width > screenWidth || content.Height > screenHeight || content.Width == 0 || content.Height == 0 {
 			state = "unavailable"
 		}
-		windows[id] = nativeWindow{Window: Window{ID: id, Title: label, Content: content, State: state,
+		modal := parent != 0 && containsAtom(d.property(xid, d.atoms["_NET_WM_STATE"]), d.atoms["_NET_WM_STATE_MODAL"])
+		windows[id] = nativeWindow{Window: Window{ID: id, Title: label, IconPNG: icon, Content: content, State: state, Modal: modal,
 			Can: Capabilities{Input: state == "ready", Resize: true, RequestClose: d.protocolClose(xid)}}, xid: xid, parent: parent}
 		ids[xid], order = id, append(order, id)
 	}

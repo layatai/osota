@@ -35,6 +35,11 @@ func (d *x11Desktop) Command(ctx context.Context, generation string, cmd Command
 	if !ok || string(d.property(win.xid, d.atoms["_OSOTA_REMOTE_ID"])) != cmd.Window {
 		return ErrStale
 	}
+	for _, other := range d.windows {
+		if other.Modal && other.ParentID == win.ID {
+			return ErrDenied
+		}
+	}
 	if cmd.Kind == "requestClose" {
 		if !d.protocolClose(win.xid) {
 			return ErrUnsupported

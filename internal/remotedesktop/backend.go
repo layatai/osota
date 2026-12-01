@@ -23,8 +23,9 @@ var (
 )
 
 type App struct {
-	ID    string `json:"id"`
-	Label string `json:"label"`
+	ID      string `json:"id"`
+	Label   string `json:"label"`
+	IconPNG string `json:"iconPng,omitempty"` // base64, at most 4 KiB of PNG data
 }
 
 type Snapshot struct {
@@ -38,7 +39,9 @@ type Snapshot struct {
 type Window struct {
 	ID       string       `json:"id"`
 	Title    string       `json:"title"`
+	IconPNG  string       `json:"iconPng,omitempty"`
 	ParentID string       `json:"parentId,omitempty"`
+	Modal    bool         `json:"modal,omitempty"`
 	Content  Content      `json:"content"`
 	State    string       `json:"state"`
 	Can      Capabilities `json:"can"`

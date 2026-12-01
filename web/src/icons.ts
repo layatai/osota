@@ -21,3 +21,20 @@ export function appIcon(app: AppName | "web" | "launcher", label = "", url = "")
   tile.append(symbol);
   return tile;
 }
+
+export function remoteAppIcon(label: string, png?: string): HTMLSpanElement {
+  const fallback = appIcon("web", label);
+  if (!png?.startsWith("iVBORw0KGgo") || png.length > 5464) return fallback;
+  const symbol = fallback.firstElementChild!;
+  const image = document.createElement("img");
+  image.className = "app-native-image";
+  image.alt = "";
+  image.addEventListener("error", () => {
+    fallback.classList.remove("app-icon--native");
+    image.replaceWith(symbol);
+  }, { once: true });
+  fallback.classList.add("app-icon--native");
+  symbol.replaceWith(image);
+  image.src = `data:image/png;base64,${png}`;
+  return fallback;
+}

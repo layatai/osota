@@ -8,12 +8,14 @@ type Size = { width: number; height: number };
 type WindowInfo = {
   id: string;
   title: string;
+  iconPng?: string;
   parentId?: string;
+  modal?: boolean;
   content: Size & { revision: number };
   state: "ready" | "unavailable";
   can: { input: boolean; resize: boolean; requestClose: boolean };
 };
-type RemoteApp = { id: string; label: string };
+type RemoteApp = { id: string; label: string; iconPng?: string };
 type Snapshot = { id: string; generation: string; mode: "managed" | "shared"; apps: RemoteApp[]; windows: WindowInfo[] };
 type Message = { version?: number; snapshot?: Snapshot; event?: { upsert?: WindowInfo; remove?: string }; reply?: number; error?: string };
 type Command = { kind: string; window: string; [key: string]: string | number };
@@ -21,8 +23,9 @@ type Attachment = {
   transport: WebTransport;
   send(body: { watch?: string; unwatch?: string; command?: Command }): number;
 };
-export type OpenRemoteWindow = (key: string, label: string, size: Size, view: HTMLElement, app: AppInstance) => {
-  rename(title: string): void;
+type Appearance = { title: string; iconPng?: string; modalFor?: string };
+export type OpenRemoteWindow = (key: string, appearance: Appearance, size: Size, view: HTMLElement, app: AppInstance) => {
+  update(appearance: Appearance): void;
   remove(): void;
 };
 type View = {
@@ -85,14 +88,16 @@ export function startRemoteWindows(openWindow: OpenRemoteWindow, publishApps?: (
     }
     view.refresh();
   }
+  function windowKey(id: string) { return JSON.stringify([snapshot!.id, snapshot!.generation, id]); }
   function upsert(info: WindowInfo) {
+    const appearance = { title: info.title, iconPng: info.iconPng, modalFor: info.modal && info.parentId ? windowKey(info.parentId) : undefined };
     const existing = views.get(info.id);
     if (existing) {
       // Frames and window events use separate streams; get a fresh first frame at the new size.
       if (existing.info.content.revision !== info.content.revision) stopWatch(existing);
       if (existing.info.can.input && !info.can.input) command(info.id, "releaseInput");
       existing.info = info;
-      existing.shell.rename(info.title);
+      existing.shell.update(appearance);
       syncWatch(existing);
       return;
     }
@@ -168,7 +173,7 @@ export function startRemoteWindows(openWindow: OpenRemoteWindow, publishApps?: (
     const observer = new ResizeObserver(() => {
       syncWatch(view);
       const connection = attached;
-      if (!view.info.can.resize || !connection) return;
+      if (!view.info.can.resize || view.info.modal || !connection) return;
       const { clientWidth, clientHeight } = canvas;
       if (!clientWidth || !clientHeight) return;
       const box = `${clientWidth}x${clientHeight}`;
@@ -182,9 +187,10 @@ export function startRemoteWindows(openWindow: OpenRemoteWindow, publishApps?: (
       }
       lastBox = box;
     });
-    const key = JSON.stringify([snapshot!.id, snapshot!.generation, info.id]);
-    const shell = openWindow(key, info.title, info.content, panel, {
-      activate: () => canvas.focus({ preventScroll: true }),
+    const shell = openWindow(windowKey(info.id), appearance, info.content, panel, {
+      activate: () => queueMicrotask(() => {
+        if (canvas.closest(".desktop-window[data-focused]")) canvas.focus({ preventScroll: true });
+      }),
       canClose() {
         if (snapshot?.mode === "managed" && view.info.can.requestClose) {
           const id = command(info.id, "requestClose");

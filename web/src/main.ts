@@ -4,7 +4,8 @@ import { bindContextMenu, type MenuItem } from "./context-menu";
 import "./style.css";
 import "./apps.css";
 import "./ui/ui.css";
-import { appIcon } from "./icons";
+import { appIcon, remoteAppIcon } from "./icons";
+import { modalStack } from "./window-modal";
 import { formatPattern, loadSettings } from "./calendar/format";
 import { applyDesktopSettings, loadWebApps, webAppsEvent, webAppsKey } from "./desktop-settings";
 import { ariaShortcut, formatShortcut } from "./keyboard-shortcut";
@@ -31,10 +32,13 @@ type WindowSpec = { width: number; height: number; minWidth: number; minHeight: 
 type DesktopWindow = {
   key: string;
   label: string;
+  modalFor?: string;
   spec: WindowSpec;
   title: HTMLElement;
   element: HTMLElement;
   host: HTMLElement;
+  header: HTMLElement;
+  resize: HTMLButtonElement;
   toolbar?: HTMLElement;
   bounds: Bounds;
   minimized: boolean;
@@ -177,8 +181,7 @@ function activeMenus(): CommandMenu[] {
   const own = win.instance?.commands ?? [];
   return [
     { title: label, items: [
-      { label: `Hide ${label}`, action: () => win.minimize.click() },
-      null,
+      ...(modalParent(win) ? [] : [{ label: `Hide ${label}`, action: () => win.minimize.click() }, null]),
       { label: `Close ${label}`, action: () => win.close.click() },
     ] },
     ...own.filter((menu) => menu.title !== "Edit"),
@@ -197,7 +200,7 @@ function renderMenus() {
 }
 
 function layoutCommands(win: DesktopWindow): Command[] {
-  if (compact.matches) return [];
+  if (compact.matches || modalParent(win)) return [];
   return windowLayouts.flatMap(group => [null, ...group.map(({ action, label, shortcut }) => ({
     label, shortcut,
     disabled: action === "restore" ? () => !win.placement : undefined,
@@ -229,18 +232,34 @@ document.addEventListener("keydown", (event) => {
   }
 }, { capture: true });
 
+function modalParent(win: DesktopWindow) {
+  const owner = win.modalFor ? windows.get(win.modalFor) : undefined;
+  return owner !== win ? owner : undefined;
+}
+
 function syncWindowState() {
   const linked = [...windows.values()].sort((a, b) => b.z - a.z);
+  const activeGroup = new Set(active ? modalStack(windows, active) : []);
+  const blocked = new Set(linked.map(modalParent).filter(Boolean));
+  for (const win of linked) {
+    const modal = Boolean(modalParent(win));
+    win.element.toggleAttribute("data-modal", modal);
+    win.element.toggleAttribute("data-modal-blocked", blocked.has(win));
+    if (modal) win.element.setAttribute("role", "dialog");
+    else win.element.removeAttribute("role");
+    win.header.inert = win.host.inert = win.resize.inert = blocked.has(win);
+    win.minimize.hidden = win.maximize.hidden = win.resize.hidden = modal;
+  }
   renderMenus();
-  windowLinks.replaceChildren(...(active ? menuItems([
+  windowLinks.replaceChildren(...(active && !modalParent(active) ? menuItems([
     { label: "Minimize", action: () => active?.minimize.click() },
     ...layoutCommands(active),
     null,
-  ]) : []), ...linked.map((win) => {
+  ]) : []), ...linked.filter(win => !modalParent(win)).map((win) => {
     const name = win.label;
     const item = button(name, () => { closeMenus(); focusWindow(win, true); });
     item.textContent = name;
-    if (win === active) item.setAttribute("aria-current", "true");
+    if (activeGroup.has(win)) item.setAttribute("aria-current", "true");
     return item;
   }));
   if (!linked.length) {
@@ -251,22 +270,28 @@ function syncWindowState() {
   }
   for (const [name, element] of dockButtons) {
     const win = windows.get(name);
+    const isActive = Boolean(win && activeGroup.has(win));
+    element.hidden = Boolean(win && modalParent(win));
     element.dataset.open = String(Boolean(win));
-    element.dataset.active = String(win === active && Boolean(win));
-    element.setAttribute("aria-expanded", String(Boolean(win && !win.minimized && (!compact.matches || win === active))));
-    if (win) element.setAttribute("aria-controls", win.element.id);
+    element.dataset.active = String(isActive);
+    element.setAttribute("aria-expanded", String(Boolean(win && !win.minimized && (!compact.matches || isActive))));
+    if (win) element.setAttribute("aria-controls", (isActive && active ? active : win).element.id);
     else element.removeAttribute("aria-controls");
   }
 }
 
 function focusWindow(win: DesktopWindow, focusContent = false) {
-  if (win.minimized) {
-    win.minimized = false;
-    win.element.hidden = false;
+  const group = modalStack(windows, win);
+  const top = group.at(-1)!;
+  focusContent ||= top !== win;
+  win = top;
+  for (const item of group) {
+    item.minimized = false;
+    item.element.hidden = false;
   }
   if (active !== win) {
-    const stacked = [...windows.values()].filter((item) => item !== win).sort((a, b) => a.z - b.z);
-    stacked.push(win);
+    const stacked = [...windows.values()].filter((item) => !group.includes(item)).sort((a, b) => a.z - b.z);
+    stacked.push(...group);
     stacked.forEach((item, i) => {
       item.z = i + 1;
       item.element.style.zIndex = String(item.z);
@@ -288,7 +313,7 @@ function focusNext(previous: DesktopWindow) {
   }
   active = undefined;
   previous.element.removeAttribute("data-focused");
-  const next = [...windows.values()].filter((win) => !win.minimized).sort((a, b) => b.z - a.z)[0];
+  const next = modalParent(previous) ?? [...windows.values()].filter((win) => !win.minimized).sort((a, b) => b.z - a.z)[0];
   if (next) focusWindow(next, true);
   else {
     syncWindowState();
@@ -376,14 +401,14 @@ function restoreWindow(win: DesktopWindow) {
 }
 
 function maximizeWindow(win: DesktopWindow) {
-  if (compact.matches) return;
+  if (compact.matches || modalParent(win) || win.element.hasAttribute("data-modal-blocked")) return;
   if (win.placement?.layout === "maximize") restoreWindow(win);
   else placeWindow(win, "maximize");
 }
 
 function bindGeometry(win: DesktopWindow, handle: HTMLElement, keyboard: HTMLButtonElement, resize: boolean) {
   handle.addEventListener("pointerdown", (event) => {
-    if (compact.matches || event.button !== 0 || !event.isPrimary) return;
+    if (compact.matches || modalParent(win) || event.button !== 0 || !event.isPrimary) return;
     const control = event.target instanceof Element ? event.target.closest("button, input, textarea, select, a") : null;
     if (control && control !== keyboard) return;
     event.preventDefault();
@@ -455,7 +480,7 @@ function bindGeometry(win: DesktopWindow, handle: HTMLElement, keyboard: HTMLBut
   });
 
   keyboard.addEventListener("keydown", (event) => {
-    if (compact.matches || win.placement?.layout === "maximize") return;
+    if (compact.matches || modalParent(win) || win.placement?.layout === "maximize") return;
     const directions: Record<string, [number, number]> = {
       ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1],
     };
@@ -473,7 +498,7 @@ function bindGeometry(win: DesktopWindow, handle: HTMLElement, keyboard: HTMLBut
   });
 }
 
-function makeWindow(key: string, label: string, spec: WindowSpec, name?: AppName): DesktopWindow {
+function makeWindow(key: string, label: string, spec: WindowSpec, name?: AppName, icon = appIcon(name ?? "web", label)): DesktopWindow {
   const element = document.createElement("section");
   element.id = name ? `osota-${name}` : `osota-remote-${++remoteWindowSerial}`;
   element.className = "desktop-window";
@@ -489,16 +514,18 @@ function makeWindow(key: string, label: string, spec: WindowSpec, name?: AppName
   move.title = "Drag or use arrow keys to move";
   const title = document.createElement("span");
   title.textContent = label;
-  move.append(appIcon(name ?? "web", label), title);
+  move.append(icon, title);
   const controls = document.createElement("div");
   controls.className = "window-controls";
   const minimize = button(`Minimize ${label}`, () => {
+    if (modalParent(win) || win.element.hasAttribute("data-modal-blocked")) return;
     win.minimized = true;
     win.element.hidden = true;
     focusNext(win);
   });
   const maximize = button(`Maximize ${label}`, () => maximizeWindow(win));
   const close = button(`Close ${label}`, () => {
+    if (win.element.hasAttribute("data-modal-blocked")) { focusWindow(win, true); return; }
     if (win.instance?.canClose?.() === false) return;
     removeWindow(win);
   });
@@ -530,7 +557,7 @@ function makeWindow(key: string, label: string, spec: WindowSpec, name?: AppName
   element.append(header, host, resize);
   space.append(element);
   const win: DesktopWindow = {
-    key, label, spec, title, element, host, toolbar, move, minimize, maximize, close, minimized: false,
+    key, label, spec, title, element, host, header, resize, toolbar, move, minimize, maximize, close, minimized: false,
     z: 0, bounds: { x: 0, y: 0, width: -1, height: -1 },
   };
   if (!compact.matches) applyBounds(win, bestBounds(spec));
@@ -592,8 +619,19 @@ async function openApp(name: AppName, focusContent = true) {
   return mountWindow(win, name);
 }
 
-const openRemoteWindow: OpenRemoteWindow = (key, label, size, content, instance) => {
-  const win = makeWindow(key, label, { width: size.width, height: size.height + 28, minWidth: 220, minHeight: 120 });
+const openRemoteWindow: OpenRemoteWindow = (key, appearance, size, content, instance) => {
+  const { title: label, modalFor } = appearance;
+  let iconPng = appearance.iconPng;
+  const win = makeWindow(key, label, { width: size.width, height: size.height + 28, minWidth: 220, minHeight: 120 }, undefined, remoteAppIcon(label, iconPng));
+  win.modalFor = modalFor;
+  function centerOnOwner() {
+    const owner = modalParent(win);
+    if (!owner || compact.matches) return;
+    applyBounds(win, { ...win.bounds,
+      x: owner.bounds.x + (owner.bounds.width - win.bounds.width) / 2,
+      y: owner.bounds.y + (owner.bounds.height - win.bounds.height) / 2,
+    });
+  }
   win.host.append(content);
   const shortcut = button(label, () => { closeMenus(); focusWindow(win, true); });
   shortcut.className = "dock-item";
@@ -602,7 +640,7 @@ const openRemoteWindow: OpenRemoteWindow = (key, label, size, content, instance)
   const caption = document.createElement("span");
   caption.className = "dock-label";
   caption.textContent = label;
-  shortcut.append(appIcon("web", label), caption);
+  shortcut.append(remoteAppIcon(label, iconPng), caption);
   dock.append(shortcut);
   dockButtons.set(key, shortcut);
   win.instance = { ...instance, dispose: () => {
@@ -611,9 +649,29 @@ const openRemoteWindow: OpenRemoteWindow = (key, label, size, content, instance)
     instance.dispose?.();
   } };
   windows.set(key, win);
-  focusWindow(win);
+  const owner = modalParent(win);
+  centerOnOwner();
+  if (owner && active && !modalStack(windows, active).includes(owner)) {
+    win.z = owner.z + 0.5;
+    // A dialog opened in a background app should not take focus from the current app.
+    win.element.style.zIndex = String(owner.z);
+    syncWindowState();
+  } else focusWindow(win, Boolean(owner));
   return {
-    rename(title) {
+    update(next) {
+      const { title, modalFor } = next;
+      if (next.iconPng !== iconPng) {
+        iconPng = next.iconPng;
+        win.move.firstElementChild!.replaceWith(remoteAppIcon(title, iconPng));
+        shortcut.firstElementChild!.replaceWith(remoteAppIcon(title, iconPng));
+      }
+      if (win.modalFor !== modalFor) {
+        win.modalFor = modalFor;
+        centerOnOwner();
+        renderedFor = null;
+        if (active) focusWindow(active);
+        syncWindowState();
+      }
       if (title === win.label) return;
       win.label = win.title.textContent = caption.textContent = title;
       win.element.setAttribute("aria-label", title);
@@ -631,7 +689,7 @@ const openRemoteWindow: OpenRemoteWindow = (key, label, size, content, instance)
 };
 
 function windowActions(win: DesktopWindow): MenuItem[] {
-  if (win.minimized) return [{ label: "Close", action: () => win.close.click() }];
+  if (win.minimized || modalParent(win)) return [{ label: "Close", action: () => win.close.click() }];
   return [
     { label: "Minimize", action: () => win.minimize.click() },
     ...(compact.matches ? [] : [{ label: win.placement?.layout === "maximize" ? "Restore" : "Maximize", action: () => win.maximize.click() }]),
@@ -882,7 +940,7 @@ if (["127.0.0.1", "localhost", "[::1]"].includes(location.hostname) && new URLSe
     startRemoteWindows(openRemoteWindow, (apps, launch) => {
       remoteApps = apps.map((app) => ({
         label: app.label,
-        icon: () => appIcon("web", app.label),
+        icon: () => remoteAppIcon(app.label, app.iconPng),
         open: () => launch?.(app.id),
         disabled: !launch,
         hint: launch ? "Linux app" : "Disconnected",

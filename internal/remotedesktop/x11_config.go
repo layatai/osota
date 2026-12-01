@@ -17,7 +17,8 @@ type X11Config struct {
 
 type linuxApp struct {
 	App
-	Exec []string `json:"exec"`
+	Exec     []string `json:"exec"`
+	IconPath string   `json:"icon,omitempty"`
 }
 
 var appID = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
@@ -43,7 +44,8 @@ func loadLinuxApps(path string) ([]linuxApp, error) {
 		return nil, errors.New("configure between 1 and 32 Linux apps")
 	}
 	seen := make(map[string]bool)
-	for _, app := range apps {
+	for i := range apps {
+		app := &apps[i]
 		if !appID.MatchString(app.ID) || seen[app.ID] || strings.TrimSpace(app.Label) == "" || len(app.Label) > 100 ||
 			len(app.Exec) == 0 || !filepath.IsAbs(app.Exec[0]) {
 			return nil, fmt.Errorf("invalid or duplicate Linux app %q (absolute executable required)", app.ID)
@@ -52,6 +54,14 @@ func loadLinuxApps(path string) ([]linuxApp, error) {
 			if strings.ContainsRune(arg, 0) {
 				return nil, fmt.Errorf("invalid argument for Linux app %q", app.ID)
 			}
+		}
+		app.IconPNG = ""
+		if app.IconPath != "" {
+			icon, err := loadAppIcon(app.IconPath)
+			if err != nil {
+				return nil, fmt.Errorf("icon for Linux app %q: %w", app.ID, err)
+			}
+			app.IconPNG = icon
 		}
 		seen[app.ID] = true
 	}
