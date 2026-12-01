@@ -2,9 +2,11 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#242d31" />
     <link rel="icon" type="image/png" href="./public/osota.png" />
+    <link rel="manifest" href="./public/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="./public/osota-180.png" />
     <title>Osota</title>
   </head>
   <body style="--desktop-wallpaper: url('/atlantic.webp')">
@@ -32,6 +34,7 @@
         </button>
       </div>
     </header>
+    <div id="connection-status" role="status"></div>
     <dialog class="launcher" id="launcher" aria-label="App launcher">
       <input class="launcher-input" id="launcher-input" type="search" placeholder="Search apps" autocomplete="off" spellcheck="false"
         role="combobox" aria-expanded="true" aria-controls="launcher-results" aria-autocomplete="list" />

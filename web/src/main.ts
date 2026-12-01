@@ -1,3 +1,4 @@
+import { monitorConnection } from "./connection";
 import { bindContextMenu, type MenuItem } from "./context-menu";
 import "./style.css";
 import "./apps.css";
@@ -33,6 +34,7 @@ type DesktopWindow = {
   bounds: Bounds;
   minimized: boolean;
   placement?: { layout: WindowLayout; restore: Bounds };
+  move: HTMLButtonElement;
   minimize: HTMLButtonElement;
   maximize: HTMLButtonElement;
   close: HTMLButtonElement;
@@ -59,6 +61,7 @@ const context: AppContext = {
   openFile: (path, location) => { void openApp("editor").then((app) => app?.openFile?.(path, location)); },
 };
 let active: DesktopWindow | undefined;
+const compact = matchMedia("(max-width: 600px), (max-width: 1000px) and (max-height: 500px) and (pointer: coarse)");
 let view = { width: space.clientWidth, height: space.clientHeight };
 
 function button(label: string, action?: () => void): HTMLButtonElement {
@@ -143,8 +146,8 @@ function bindMenu(menu: HTMLDetailsElement, items?: () => Command[]) {
     });
   });
   // Like macOS: once one menu is open, hovering another title switches to it.
-  menu.querySelector("summary")!.addEventListener("pointerenter", () => {
-    if (!menu.open && document.querySelector(".desktop-menu[open]")) menu.open = true;
+  menu.querySelector("summary")!.addEventListener("pointerenter", (event) => {
+    if (event.pointerType === "mouse" && !menu.open && document.querySelector(".desktop-menu[open]")) menu.open = true;
   });
 }
 
@@ -188,6 +191,7 @@ function renderMenus() {
 }
 
 function layoutCommands(win: DesktopWindow): Command[] {
+  if (compact.matches) return [];
   return windowLayouts.flatMap(group => [null, ...group.map(({ action, label, shortcut }) => ({
     label, shortcut,
     disabled: action === "restore" ? () => !win.placement : undefined,
@@ -243,7 +247,7 @@ function syncWindowState() {
     const win = windows.get(name);
     element.dataset.open = String(Boolean(win));
     element.dataset.active = String(win === active && Boolean(win));
-    element.setAttribute("aria-expanded", String(Boolean(win && !win.minimized)));
+    element.setAttribute("aria-expanded", String(Boolean(win && !win.minimized && (!compact.matches || win === active))));
     if (win) element.setAttribute("aria-controls", win.element.id);
     else element.removeAttribute("aria-controls");
   }
@@ -367,13 +371,14 @@ function restoreWindow(win: DesktopWindow) {
 }
 
 function maximizeWindow(win: DesktopWindow) {
+  if (compact.matches) return;
   if (win.placement?.layout === "maximize") restoreWindow(win);
   else placeWindow(win, "maximize");
 }
 
 function bindGeometry(win: DesktopWindow, handle: HTMLElement, keyboard: HTMLButtonElement, resize: boolean) {
   handle.addEventListener("pointerdown", (event) => {
-    if (event.button !== 0 || !event.isPrimary) return;
+    if (compact.matches || event.button !== 0 || !event.isPrimary) return;
     const control = event.target instanceof Element ? event.target.closest("button, input, textarea, select, a") : null;
     if (control && control !== keyboard) return;
     event.preventDefault();
@@ -445,7 +450,7 @@ function bindGeometry(win: DesktopWindow, handle: HTMLElement, keyboard: HTMLBut
   });
 
   keyboard.addEventListener("keydown", (event) => {
-    if (win.placement?.layout === "maximize") return;
+    if (compact.matches || win.placement?.layout === "maximize") return;
     const directions: Record<string, [number, number]> = {
       ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1],
     };
@@ -476,6 +481,7 @@ function makeWindow(name: AppName): DesktopWindow {
   header.className = "window-header";
   const move = button(`Move ${label}`);
   move.className = "window-title";
+  move.disabled = compact.matches;
   move.title = "Drag or use arrow keys to move";
   const title = document.createElement("span");
   title.textContent = label;
@@ -521,10 +527,10 @@ function makeWindow(name: AppName): DesktopWindow {
   element.append(header, host, resize);
   space.append(element);
   const win: DesktopWindow = {
-    name, element, host, toolbar, minimize, maximize, close, minimized: false,
+    name, element, host, toolbar, move, minimize, maximize, close, minimized: false,
     z: 0, bounds: { x: 0, y: 0, width: -1, height: -1 },
   };
-  applyBounds(win, bestBounds(name));
+  if (!compact.matches) applyBounds(win, bestBounds(name));
   element.addEventListener("pointerdown", () => focusWindow(win), { capture: true });
   element.addEventListener("focusin", () => focusWindow(win));
   header.addEventListener("dblclick", (event) => {
@@ -578,7 +584,7 @@ function windowActions(win: DesktopWindow): MenuItem[] {
   if (win.minimized) return [{ label: "Close", action: () => win.close.click() }];
   return [
     { label: "Minimize", action: () => win.minimize.click() },
-    { label: win.placement?.layout === "maximize" ? "Restore" : "Maximize", action: () => win.maximize.click() },
+    ...(compact.matches ? [] : [{ label: win.placement?.layout === "maximize" ? "Restore" : "Maximize", action: () => win.maximize.click() }]),
     null,
     { label: "Close", action: () => win.close.click() },
   ];
@@ -773,14 +779,35 @@ calendarButton.addEventListener("click", () => {
   void import("./calendar/popover").then(({ toggleCalendar }) => toggleCalendar(calendarButton));
 });
 
+const root = document.documentElement;
+function sizeForKeyboard() {
+  const viewport = window.visualViewport;
+  // Pinch-zoom also shrinks the visual viewport; only account for the software keyboard.
+  const keyboard = compact.matches && viewport?.scale === 1 && window.innerHeight - viewport.height > 100;
+  root.toggleAttribute("data-keyboard", keyboard);
+  if (keyboard) root.style.setProperty("--keyboard-height", `${viewport.height}px`);
+  else root.style.removeProperty("--keyboard-height");
+}
+function syncCompactLayout() {
+  root.toggleAttribute("data-compact", compact.matches);
+  for (const win of windows.values()) win.move.disabled = compact.matches;
+  sizeForKeyboard();
+  closeMenus();
+  syncWindowState();
+}
+compact.addEventListener("change", syncCompactLayout);
+window.visualViewport?.addEventListener("resize", sizeForKeyboard);
 new ResizeObserver(([entry]) => {
+  if (compact.matches) return;
   view = { width: entry.contentRect.width, height: entry.contentRect.height };
   for (const win of windows.values()) {
-    applyBounds(win, win.placement ? placedBounds(win, win.placement.layout) : win.bounds);
+    applyBounds(win, win.placement ? placedBounds(win, win.placement.layout) : win.bounds.width < 0 ? bestBounds(win.name) : win.bounds);
   }
 }).observe(space);
 
-syncWindowState();
+syncCompactLayout();
+view = { width: space.clientWidth, height: space.clientHeight };
+monitorConnection(document.querySelector("#connection-status")!);
 performance.mark("osota-interactive");
 void openApp("files", false);
-void openApp("terminal", false);
+if (!compact.matches) void openApp("terminal", false);

@@ -14,6 +14,12 @@ The installer verifies the GitHub release checksum, installs the Go binary and w
 
 Use `bash -s -- --check` after the pipe to check prerequisites and download integrity. Pass `--port` to choose another port or `--owner` to select the Tailscale login on a tagged server. Use `--upgrade` to upgrade an existing installation in its current Terminal mode. To migrate an existing container installation, pass `--upgrade --terminal host` after finishing any running Terminal jobs. `--terminal container` selects the Docker mode. Upgrades preserve files and notes under `~/.local/state/osota/data`.
 
+### Install Osota as an app
+
+Open your private Osota HTTPS URL while connected to Tailscale. In desktop Chrome or Edge, use **Install Osota** in the address bar or browser menu. In Safari on macOS, choose **File → Add to Dock**. On iPhone, open Osota in Safari and choose **Share → Add to Home Screen** (enable **Open as Web App** if shown). On Android Chrome, choose **Install app** or **Add to Home screen**.
+
+The installed app opens in its own window. On phones, use the scrollable Dock to switch between apps. Switching keeps open tabs and shells in place. Osota needs the private host online; it doesn’t offer offline access. Files needs HTTP/3, and Terminal and Browser’s **HTML** and **Video** modes also need WebTransport. If a connection drops, Terminal reconnects to the same shell while the workspace service is still running.
+
 ### Open existing folders in Files
 
 Add named, absolute directory paths to `~/.local/state/osota/data/app/folders.json` on the Linux server. This example adds the server account’s home as a shortcut in Files.

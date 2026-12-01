@@ -38,7 +38,10 @@
 
 body {
   margin: 0;
-  height: 100dvh;
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr);
+  height: var(--keyboard-height, 100dvh);
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
   overflow: hidden;
   background-color: #28353d;
   background-image: var(--desktop-wallpaper);
@@ -144,9 +147,16 @@ button:focus-visible, summary:focus-visible {
   font-variant-numeric: tabular-nums;
 }
 
+#connection-status:not(:empty) {
+  padding: var(--space-2) var(--space-3);
+  color: #673d28;
+  background: #f8ebd8;
+  text-align: center;
+}
+
 .desktop {
   position: relative;
-  height: calc(100% - var(--menubar-height));
+  min-width: 0;
   isolation: isolate;
 }
 .window-space {
@@ -404,8 +414,12 @@ button:focus-visible, summary:focus-visible {
   border-radius: 9px;
   cursor: pointer;
 }
-.dock-item:hover { background: #f7faec15; }
-.dock-item:is(:hover, :focus-visible) .dock-label { opacity: 1; translate: -50% 0; }
+.dock-item:active { background: #f7faec15; }
+.dock-item:focus-visible .dock-label { opacity: 1; translate: -50% 0; }
+@media (hover: hover) and (pointer: fine) {
+  .dock-item:hover { background: #f7faec15; }
+  .dock-item:hover .dock-label { opacity: 1; translate: -50% 0; }
+}
 .dock-item:focus-visible { outline-color: #d9e8b3; outline-offset: 1px; }
 /* macOS-style: no labels under icons; the name appears as a tooltip on hover or focus. */
 .dock-label {
@@ -442,11 +456,6 @@ button:focus-visible, summary:focus-visible {
 .dock-web-apps:empty { display: none; }
 .dock-web-apps .dock-item { flex: none; }
 .dock-web-apps .dock-item:focus-visible { outline-offset: -2px; }
-@media (max-width: 600px) {
-  .dock:has(.dock-web-apps:not(:empty)) { overflow-x: auto; scrollbar-width: none; }
-  .dock-web-apps { flex-shrink: 0; overflow: visible; }
-}
-
 .app-icon {
   --tile-a: #958a77;
   --tile-b: #635b4c;
@@ -551,23 +560,6 @@ button:focus-visible, summary:focus-visible {
   background: radial-gradient(circle closest-side, currentColor 65%, transparent 73%) 0 0 / 50% 50%;
 }
 
-@media (max-width: 600px) {
-  :root { --dock-space: 64px; }
-  .menubar-main { gap: 8px; }
-  .menubar { padding-inline: 8px; }
-  .desktop-clock { font-size: 11px; }
-  .workspace-shortcut { right: 12px; top: 11px; }
-  .dock { gap: 4px; padding: 4px 4px 4px; border-radius: 15px; }
-  .dock-item { width: min(62px, calc((100vw - 42px) / 5)); }
-  .dock-item .app-icon { --size: 34px; }
-  .dock-label { font-size: 11px; }
-}
-
-@media (max-width: 360px) {
-  .desktop-clock { display: none; }
-  .dock-item .app-icon { --size: 32px; }
-}
-
 .context-menu {
   position: fixed;
   z-index: 1000;
@@ -661,7 +653,70 @@ button:focus-visible, summary:focus-visible {
 }
 
 .dock-item .app-icon { --size: var(--dock-icon); }
-@media (max-width: 600px) { .dock-item .app-icon { --size: 34px; } }
+
+[data-compact] {
+  --menubar-height: 40px;
+  --window-header: 36px;
+  --dock-space: 72px;
+}
+[data-compact] :is(.menubar, .window-header, .dock) { touch-action: manipulation; }
+[data-compact] .menubar { padding-inline: var(--space-2); }
+[data-compact] .menubar .desktop-menu { position: static; }
+[data-compact] .menubar .menu-panel {
+  inset: 100% var(--space-2) auto;
+  max-height: min(55dvh, 320px);
+  overflow: auto;
+}
+[data-compact] :is(.menubar-icon, .menubar-calendar) { min-width: 36px; height: 36px; }
+[data-compact] :is(.desktop-clock, #windows-menu, .desktop-menu:has(.desktop-menu-app)) { display: none; }
+[data-compact] .desktop-window:not([data-focused]) { display: none; }
+[data-compact] .desktop-window {
+  inset: 0;
+  width: auto !important;
+  height: auto !important;
+  transform: none !important;
+  border: 0;
+  border-radius: 0;
+}
+[data-compact] .window-header { cursor: auto; }
+[data-compact] .window-title { opacity: 1; }
+[data-compact] .window-control { width: 36px; height: 36px; }
+[data-compact] :is(.window-control--maximize, .window-resize, .window-snap-preview) { display: none; }
+[data-compact] .dock { max-width: calc(100% - 16px); overflow-x: auto; scrollbar-width: none; }
+[data-compact] .dock-web-apps { flex-shrink: 0; overflow: visible; }
+[data-compact] .dock-item { flex: 0 0 54px; width: 54px; padding-inline: 0; }
+[data-compact] .dock-item .app-icon { --size: 30px; }
+[data-compact] .dock-item .dock-label {
+  position: static;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  translate: none;
+  padding: 0;
+  background: none;
+  box-shadow: none;
+  opacity: 1;
+  font-size: var(--text-xs);
+}
+[data-compact] .dock-item:focus-visible { outline-offset: -2px; }
+[data-compact] body :is(.ui-text-field, .ui-text-editor, .os-code-input) { font-size: 16px; }
+[data-compact] .launcher[open] {
+  display: flex;
+  flex-direction: column;
+  margin-block-start: max(env(safe-area-inset-top), var(--space-2));
+  max-height: calc(var(--keyboard-height, 100dvh) - 2 * var(--space-2));
+}
+[data-compact] .launcher-input { flex: none; }
+[data-keyboard] { --dock-space: 0px; }
+[data-keyboard] body { padding-bottom: 0; }
+[data-keyboard] .dock { display: none; }
+[data-keyboard] .ui-sheet {
+  position: fixed;
+  inset-block: 0 auto;
+  max-height: calc(var(--keyboard-height) - var(--space-4));
+  margin-block-start: max(env(safe-area-inset-top), var(--space-2));
+  overflow: auto;
+}
 
 /* Settings → Appearance → Reduce transparency: solid surfaces instead of blur. */
 [data-reduce-transparency] :is(.menubar, .dock, .launcher, .calendar-popover) { backdrop-filter: none; -webkit-backdrop-filter: none; }

@@ -1,3 +1,4 @@
+import { onResume } from '../connection'
 import type { MenuItem } from '../context-menu'
 import { json, request, withQuery, type AppContext, type AppInstance } from '../shared'
 import { mountAppTabs } from '../ui/app-tabs'
@@ -34,7 +35,10 @@ function mountFolder(host: HTMLElement, context: AppContext, setTitle: (title: s
   const name = state('')
   const dialogError = state('')
   const dragging = state(false)
+  const lifetime = new AbortController()
   let listing: AbortController | undefined
+  let listingError: typeof message.value
+  let locationsState: 'loading' | 'loaded' | undefined
   let loaded = false
   let disposed = false
   let drag: TransferItem | undefined
@@ -60,6 +64,8 @@ function mountFolder(host: HTMLElement, context: AppContext, setTitle: (title: s
     try {
       const next = await request<Entry[]>(withQuery('/api/files', { path: target, location: targetLocation }), { signal: controller.signal })
       if (controller.signal.aborted || disposed) return
+      if (listingError && message.value === listingError) message.value = undefined
+      listingError = undefined
       const old = entries.value
       if (quiet && loaded && targetLocation === location.value && next.length === old.length && next.every((entry, index) => {
         const before = old[index]!
@@ -74,7 +80,10 @@ function mountFolder(host: HTMLElement, context: AppContext, setTitle: (title: s
       selectedPath.value = next.some(entry => entry.path === previous) ? previous : undefined
       if (!quiet) message.value = undefined
     } catch (error) {
-      if (!controller.signal.aborted && !quiet) showError(error)
+      if (!controller.signal.aborted && (!quiet || !loaded)) {
+        showError(error)
+        listingError = message.value
+      }
     } finally {
       if (listing === controller) listing = undefined
     }
@@ -400,13 +409,26 @@ function mountFolder(host: HTMLElement, context: AppContext, setTitle: (title: s
     ),
   ]
 
-  void navigate('.')
-  void request<string[]>('/api/locations').then(next => {
-    if (!disposed) locations.value = [...new Set(['Workspace', ...next])]
-  }).catch(error => { if (!disposed) showError(error) })
-  function refreshVisible() {
-    if (!disposed && !busy.value && !drag && !dialog.value && !document.hidden && host.getClientRects().length) void navigate(directory.value, true)
+  async function refreshLocations() {
+    if (locationsState) return
+    locationsState = 'loading'
+    try {
+      const next = await request<string[]>('/api/locations', { signal: lifetime.signal })
+      if (disposed) return
+      locations.value = [...new Set(['Workspace', ...next])]
+      locationsState = 'loaded'
+    } catch {
+      locationsState = undefined
+    }
   }
+  void navigate('.')
+  void refreshLocations()
+  function refreshVisible() {
+    if (disposed || busy.value || drag || dialog.value || document.hidden || !host.getClientRects().length) return
+    void navigate(directory.value, true)
+    void refreshLocations()
+  }
+  onResume(refreshVisible, lifetime.signal)
   const refreshTimer = window.setInterval(refreshVisible, 4_000)
 
   return {
@@ -414,6 +436,7 @@ function mountFolder(host: HTMLElement, context: AppContext, setTitle: (title: s
     activate: refreshVisible,
     dispose() {
       disposed = true
+      lifetime.abort()
       finishDrag()
       listing?.abort()
       window.clearInterval(refreshTimer)

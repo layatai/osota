@@ -165,6 +165,10 @@ func serve(ctx context.Context, args []string) error {
 		})
 	}
 	mux.HandleFunc("CONNECT /terminal", serveTerminal(wt, cfg.socket))
+	mux.HandleFunc("GET /manifest.webmanifest", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/manifest+json")
+		http.ServeFile(w, r, filepath.Join(cfg.assets, "manifest.webmanifest"))
+	})
 	mux.Handle("GET /", http.FileServer(http.Dir(cfg.assets)))
 	altSvc := fmt.Sprintf(`h3=":%d"; ma=3600`, addr.Port())
 	handler := protect(origin.Host, cfg.origin, cfg.dev, authorise, altSvc, mux)
@@ -231,7 +235,7 @@ func ownerCheck(ctx context.Context, cfg config, bind netip.Addr) (func(*http.Re
 func protect(host, origin string, dev bool, authorise func(*http.Request, string) bool, altSvc string, next http.Handler) http.Handler {
 	originURL, _ := url.Parse(origin)
 	frameSource := "https://" + net.JoinHostPort(originURL.Hostname(), "*")
-	policy := "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https: http:; font-src 'self'; connect-src 'self' " + origin + "; frame-src " + frameSource + "; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+	policy := "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https: http:; font-src 'self'; manifest-src 'self'; connect-src 'self' " + origin + "; frame-src " + frameSource + "; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		isQUIC := r.ProtoMajor == 3 || r.Proto == "webtransport" || r.Proto == "webtransport-h3"
 		protocol := "tcp"

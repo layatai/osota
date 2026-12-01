@@ -262,8 +262,8 @@ function mountPage(host: HTMLElement, setTitle: (title: string) => void, windowT
       if (ready) displayRenderMode(mode);
       return;
     }
-    if (!("WebTransport" in window)) {
-      status.value = "Server rendering requires WebTransport.";
+    if (typeof WebTransport === "undefined") {
+      status.value = "HTML and Video require a browser with WebTransport. Frame is still available.";
       return;
     }
     navigation?.abort();
@@ -524,7 +524,7 @@ function mountPage(host: HTMLElement, setTitle: (title: string) => void, windowT
   app.append(viewport);
   host.append(app);
   return {
-    activate() { addressField?.focus(); },
+    activate() { if (!matchMedia("(pointer: coarse)").matches) addressField?.focus(); },
     dispose() {
       disposed = true;
       navigation?.abort();

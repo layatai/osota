@@ -44,6 +44,9 @@ func TestOwnerAndTransportGuards(t *testing.T) {
 		{"bootstrap", "GET", origin + "/", "", "tcp", "100.64.0.2:1234", 204},
 		{"api over tcp", "GET", origin + "/api/files", "", "tcp", "100.64.0.2:1234", 421},
 		{"api over quic", "GET", origin + "/api/files", "", "udp", "100.64.0.2:1234", 204},
+		{"health over tcp", "GET", origin + "/api/health", "", "tcp", "100.64.0.2:1234", 421},
+		{"health different owner", "GET", origin + "/api/health", "", "udp", "100.64.0.4:1234", 403},
+		{"manifest different owner", "GET", origin + "/manifest.webmanifest", "", "tcp", "100.64.0.4:1234", 403},
 		{"cross origin", "PUT", origin + "/api/file", "https://other.example", "udp", "100.64.0.2:1234", 403},
 		{"different owner", "GET", origin + "/", "", "udp", "100.64.0.4:1234", 403},
 		{"wrong host", "GET", "https://other.example/", "", "tcp", "100.64.0.2:1234", 403},
@@ -68,8 +71,13 @@ func TestOwnerAndTransportGuards(t *testing.T) {
 			if test.name == "bootstrap" && !strings.Contains(w.Header().Get("Alt-Svc"), "h3=") {
 				t.Fatalf("missing HTTP/3 advertisement: %v", w.Header())
 			}
-			if test.name == "bootstrap" && !strings.Contains(w.Header().Get("Content-Security-Policy"), "img-src 'self' data: https: http:;") {
-				t.Fatalf("favicon sources missing from content security policy: %v", w.Header())
+			if test.name == "bootstrap" {
+				policy := w.Header().Get("Content-Security-Policy")
+				for _, directive := range []string{"img-src 'self' data: https: http:;", "manifest-src 'self';"} {
+					if !strings.Contains(policy, directive) {
+						t.Fatalf("content security policy missing %q: %s", directive, policy)
+					}
+				}
 			}
 		})
 	}
@@ -86,6 +94,9 @@ func TestHTTP3FilesAndTerminalReconnect(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(assets, "index.html"), []byte("<title>Osota</title>"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(assets, "manifest.webmanifest"), []byte(`{"name":"Osota"}`), 0600); err != nil {
 		t.Fatal(err)
 	}
 	data := filepath.Join(base, "data")
@@ -171,6 +182,23 @@ func TestHTTP3FilesAndTerminalReconnect(t *testing.T) {
 		t.Fatalf("HTTP/3 files: %s %s", response.Status, response.Proto)
 	}
 	response.Body.Close()
+
+	for _, test := range []struct {
+		path, header, value string
+		status              int
+	}{
+		{"/api/health", "Cache-Control", "no-store", 204},
+		{"/manifest.webmanifest", "Content-Type", "application/manifest+json", 200},
+	} {
+		response, err := client.Get(origin + test.path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		response.Body.Close()
+		if response.StatusCode != test.status || response.Header.Get(test.header) != test.value {
+			t.Fatalf("%s: %s, %s=%q", test.path, response.Status, test.header, response.Header.Get(test.header))
+		}
+	}
 
 	withTerminal := func(slot byte, run func(*webtransport.Stream)) {
 		t.Helper()

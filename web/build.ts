@@ -6,6 +6,8 @@ const build = await Bun.build({
   entrypoints: ["index.html"],
   outdir: "dist",
   target: "browser",
+  // Keep the manifest URL stable across releases for installed apps.
+  naming: { asset: "[name].[ext]" },
   splitting: true,
   minify: true,
 });

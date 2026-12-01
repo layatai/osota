@@ -45,6 +45,7 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
     if (response.status === 421 && attempt < 7) {
       await response.body?.cancel();
       await new Promise((resolve) => setTimeout(resolve, 100 + attempt * 120));
+      init?.signal?.throwIfAborted();
       continue;
     }
     if (!response.ok) {

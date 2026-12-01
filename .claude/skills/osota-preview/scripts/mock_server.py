@@ -59,6 +59,11 @@ class Handler(SimpleHTTPRequestHandler):
         if not p.startswith("/api/"):
             return super().do_GET() if method == "GET" else self.fail(405, "no")
         try:
+            if p == "/api/health":
+                self.send_response(204)
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                return
             if p == "/api/locations":
                 return self.send_json(list(LOCATIONS))
             if p == "/api/files":

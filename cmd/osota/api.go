@@ -15,6 +15,7 @@ import (
 )
 
 func registerAPI(mux *http.ServeMux, locations workspace.Locations, notes *workspace.Notes) {
+	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, _ *http.Request) { reply(w, nil, nil) })
 	mux.HandleFunc("GET /api/network", func(w http.ResponseWriter, r *http.Request) {
 		config, err := networkconfig.Read(r.Context())
 		if err != nil {

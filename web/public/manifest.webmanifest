@@ -1,0 +1,15 @@
+{
+  "id": "/",
+  "name": "Osota",
+  "short_name": "Osota",
+  "description": "Your private desktop on Tailscale",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "theme_color": "#242d31",
+  "background_color": "#28353d",
+  "icons": [
+    { "src": "/osota-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/osota-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}
