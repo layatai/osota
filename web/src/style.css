@@ -256,6 +256,12 @@ button:focus-visible, summary:focus-visible {
   touch-action: none;
 }
 .window-header:active { cursor: grabbing; }
+.window-header--unified { container: unified-toolbar / inline-size; flex-basis: 40px; gap: var(--space-1); }
+.window-toolbar { flex: 1 1 auto; min-width: 0; }
+@container unified-toolbar (max-width: 480px) {
+  .window-header--unified .window-title > :last-child { display: none; }
+}
+@media (pointer: coarse) { .window-header--unified { flex-basis: 52px; } }
 .window-title {
   display: flex;
   align-items: center;
@@ -575,6 +581,8 @@ button:focus-visible, summary:focus-visible {
 .context-menu button:focus-visible { outline-offset: -2px; background: #e8ede1; }
 .context-menu button:disabled { color: var(--muted); cursor: default; background: transparent; }
 .context-menu button.context-menu-danger { color: #873e33; }
+.context-menu button[role="menuitemradio"] { padding-inline-end: var(--space-6); position: relative; }
+.context-menu button[aria-checked="true"]::after { content: "✓"; position: absolute; inset-inline-end: var(--space-2); }
 .context-menu-divider { margin: 4px; border-top: 1px solid var(--line); }
 
 .menubar-status { display: flex; align-items: center; gap: var(--space-2); }

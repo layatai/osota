@@ -14,7 +14,7 @@ import { terminalFont, type AppContext, type AppInstance, type AppName, type Com
 // Sizes from docs/ui-sizing-spacing.md. Terminal's default is replaced by terminalSize().
 const apps = {
   files: { label: "Files", width: 680, height: 440, minWidth: 360, minHeight: 240, load: () => import("./apps/files") },
-  browser: { label: "Browser", width: 960, height: 640, minWidth: 440, minHeight: 300, load: () => import("./apps/browser") },
+  browser: { label: "Browser", width: 960, height: 640, minWidth: 440, minHeight: 300, unifiedToolbar: true, load: () => import("./apps/browser") },
   terminal: { label: "Terminal", width: 640, height: 420, minWidth: 320, minHeight: 180, load: () => import("./apps/terminal") },
   editor: { label: "Text Editor", width: 720, height: 500, minWidth: 360, minHeight: 240, load: () => import("./apps/editor") },
   notes: { label: "Notes", width: 680, height: 440, minWidth: 360, minHeight: 240, load: () => import("./apps/notes") },
@@ -29,6 +29,7 @@ type DesktopWindow = {
   name: AppName;
   element: HTMLElement;
   host: HTMLElement;
+  toolbar?: HTMLElement;
   bounds: Bounds;
   minimized: boolean;
   placement?: { layout: WindowLayout; restore: Bounds };
@@ -372,7 +373,7 @@ function maximizeWindow(win: DesktopWindow) {
 function bindGeometry(win: DesktopWindow, handle: HTMLElement, keyboard: HTMLButtonElement, resize: boolean) {
   handle.addEventListener("pointerdown", (event) => {
     if (event.button !== 0 || !event.isPrimary) return;
-    const control = event.target instanceof Element ? event.target.closest("button") : null;
+    const control = event.target instanceof Element ? event.target.closest("button, input, textarea, select, a") : null;
     if (control && control !== keyboard) return;
     event.preventDefault();
     focusWindow(win, true);
@@ -498,7 +499,15 @@ function makeWindow(name: AppName): DesktopWindow {
     control.title = control.getAttribute("aria-label")!;
     controls.append(control);
   }
-  header.append(move, controls);
+  header.append(move);
+  let toolbar: HTMLElement | undefined;
+  if ("unifiedToolbar" in apps[name]) {
+    header.classList.add("window-header--unified");
+    toolbar = document.createElement("div");
+    toolbar.className = "window-toolbar";
+    header.append(toolbar);
+  }
+  header.append(controls);
 
   const host = document.createElement("div");
   host.className = "app-content";
@@ -511,16 +520,16 @@ function makeWindow(name: AppName): DesktopWindow {
   element.append(header, host, resize);
   space.append(element);
   const win: DesktopWindow = {
-    name, element, host, minimize, maximize, close, minimized: false,
+    name, element, host, toolbar, minimize, maximize, close, minimized: false,
     z: 0, bounds: { x: 0, y: 0, width: -1, height: -1 },
   };
   applyBounds(win, bestBounds(name));
   element.addEventListener("pointerdown", () => focusWindow(win), { capture: true });
   element.addEventListener("focusin", () => focusWindow(win));
   header.addEventListener("dblclick", (event) => {
-    if (!(event.target instanceof Element && event.target.closest(".window-controls"))) maximizeWindow(win);
+    if (!(event.target instanceof Element && event.target.closest(".window-controls, .window-toolbar button, .window-toolbar input"))) maximizeWindow(win);
   });
-  bindContextMenu(header, `${label} window`, () => windowActions(win));
+  bindContextMenu(header, `${label} window`, (clicked) => clicked.closest("input, textarea") ? [] : windowActions(win));
   bindGeometry(win, header, move, false);
   bindGeometry(win, resize, resize, true);
   return win;
@@ -533,7 +542,7 @@ function mountWindow(win: DesktopWindow): Promise<AppInstance | undefined> {
     if (windows.get(name) !== win) return undefined;
     host.replaceChildren();
     delete host.dataset.loading;
-    const instance = mount(host, context);
+    const instance = mount(host, { ...context, windowToolbar: win.toolbar });
     win.instance = instance;
     if (win === active) renderMenus();
     if (document.activeElement === win.element) instance.activate?.();

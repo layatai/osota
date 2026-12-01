@@ -201,7 +201,7 @@ export class View {
   buttonStyle(style: ButtonStyle): this {
     return this.modifier((e) => { e.className = e.className.replace(/ui-button--\w+/, `ui-button--${style}`); return e; });
   }
-  help(text: string): this { return this.modifier((e) => { e.title = text; return e; }); }
+  help(text: Value<string>): this { return this.modifier((e) => { bind(text, (t) => { e.title = t; }); return e; }); }
   accessibilityLabel(label: Value<string>): this { return this.modifier((e) => { bind(label, (l) => e.setAttribute("aria-label", l)); return e; }); }
   /** `.updatesFrequently` announces changes politely, like SwiftUI's trait of the same name. */
   accessibilityAddTraits(trait: "updatesFrequently" | "isHeader" | "isSelected", active: Value<boolean> = true): this {
@@ -373,16 +373,13 @@ export class View {
   confirmationDialog(title: Value<string>, isPresented: Binding<boolean>, actions: () => View[], message?: Value<string>): this {
     return this.alert(title, isPresented, actions, message);
   }
-  /** Adds a toolbar row above the view. Use Spacer() to push items to the trailing edge. */
-  toolbar(...items: Child[]): this {
-    const views = children(items);
+  /** Adds a toolbar. Use ToolbarItem or ToolbarItemGroup to assign SwiftUI-style placements. */
+  toolbar(...items: ToolbarChild[]): this {
+    const bar = Toolbar(...items);
     return this.modifier((e) => {
       const host = el("div", "ui-toolbar-host");
-      const bar = el("div", "ui-toolbar");
-      bar.setAttribute("role", "toolbar");
-      bar.append(...views.map((view) => view.render()));
       e.classList.add("ui-toolbar-content");
-      host.append(bar, e);
+      host.append(bar.render(), e);
       return host;
     });
   }
@@ -406,6 +403,40 @@ export class View {
 type Child = View | string | false | null | undefined;
 const toView = (child: View | string) => (typeof child === "string" ? Text(child) : child);
 const children = (list: Child[]) => list.filter((c): c is View | string => Boolean(c)).map(toView);
+
+export type ToolbarItemPlacement = "automatic" | "navigation" | "principal" | "primaryAction" | "secondaryAction";
+type ToolbarContent = { placement: ToolbarItemPlacement; items: Child[] };
+type ToolbarChild = Child | ToolbarContent;
+export const ToolbarItemGroup = (placement: ToolbarItemPlacement, ...items: Child[]): ToolbarContent => ({ placement, items });
+export const ToolbarItem = (placement: ToolbarItemPlacement, content: View): ToolbarContent => ToolbarItemGroup(placement, content);
+
+/** Osota extension: render toolbar content directly into a window’s title bar. */
+export function Toolbar(...items: ToolbarChild[]): View {
+  const regions = { leading: [] as View[], principal: [] as View[], trailing: [] as View[] };
+  let placed = false;
+  for (const item of items) {
+    if (item && typeof item === "object" && "placement" in item) {
+      placed = true;
+      const { placement } = item;
+      const region = placement === "principal" ? "principal"
+        : placement === "navigation" || placement === "primaryAction" ? "leading" : "trailing";
+      regions[region].push(...children(item.items));
+    } else regions.trailing.push(...children([item]));
+  }
+  return new View(() => {
+    const bar = el("div", placed ? "ui-toolbar ui-toolbar--placed" : "ui-toolbar");
+    bar.setAttribute("role", "toolbar");
+    if (placed) {
+      for (const [region, views] of Object.entries(regions)) {
+        const group = el("div", "ui-toolbar-group");
+        group.dataset.placement = region;
+        group.append(...views.map(view => view.render()));
+        bar.append(group);
+      }
+    } else bar.append(...regions.trailing.map(view => view.render()));
+    return bar;
+  });
+}
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, className: string): HTMLElementTagNameMap[K] {
   const node = document.createElement(tag);
@@ -563,6 +594,7 @@ const symbols: Record<string, string> = {
   "arrow.clockwise": "M12.5 8a4.5 4.5 0 1 1-1.3-3.2M12.5 3v2.5H10",
   "chevron.left": "M10 3.5 5.5 8l4.5 4.5",
   "chevron.right": "M6 3.5 10.5 8 6 12.5",
+  "chevron.down": "M4 6l4 4 4-4",
   "arrow.right": "M2.5 8h10m-4-4 4 4-4 4",
   "arrow.up.right": "M4 12 12 4M6 4h6v6",
   "rectangle": "M2.5 3.5h11v9h-11z",
@@ -582,7 +614,7 @@ const symbols: Record<string, string> = {
   "square.on.square": "M5 5h8v8H5zM3 11V3h8",
   gear: "M8 5.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5zM8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4",
 };
-export function Image(options: { systemName: string }): View {
+export function Image(options: { systemName: Value<string> }): View {
   return new View(() => {
     const ns = "http://www.w3.org/2000/svg";
     const svg = document.createElementNS(ns, "svg");
@@ -590,7 +622,7 @@ export function Image(options: { systemName: string }): View {
     svg.setAttribute("class", "ui-image");
     svg.setAttribute("aria-hidden", "true");
     const path = document.createElementNS(ns, "path");
-    path.setAttribute("d", symbols[options.systemName] ?? "");
+    bind(options.systemName, name => path.setAttribute("d", symbols[name] ?? ""));
     svg.append(path);
     const holder = el("span", "ui-image-holder");
     holder.append(svg);
@@ -698,9 +730,10 @@ export function Menu(label: Value<string> | View, items: () => MenuItem[]): View
     const node = el("button", "ui-button ui-button--automatic ui-menu-button");
     node.type = "button";
     node.setAttribute("aria-haspopup", "menu");
+    node.setAttribute("aria-expanded", "false");
     if (label instanceof View) node.append(label.render());
     else bind(label, (t) => { node.textContent = t; });
-    node.addEventListener("click", () => showContextMenu(node, typeof label === "string" ? label : "Menu", items()));
+    node.addEventListener("click", () => showContextMenu(node, node.getAttribute("aria-label") ?? node.textContent ?? "Menu", items()));
     return node;
   });
 }

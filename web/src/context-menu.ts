@@ -4,6 +4,7 @@ export type MenuItem = {
   label: string;
   action: () => void;
   disabled?: boolean;
+  checked?: boolean;
   danger?: boolean;
 } | null;
 
@@ -22,8 +23,11 @@ export function showContextMenu(
   menu.setAttribute("aria-label", label);
   menu.tabIndex = -1;
   const listeners = new AbortController();
+  const menuButton = owner.getAttribute("aria-haspopup") === "menu";
+  if (menuButton) owner.setAttribute("aria-expanded", "true");
   const close = (restoreFocus = false) => {
     listeners.abort();
+    if (menuButton) owner.setAttribute("aria-expanded", "false");
     menu.remove();
     if (dismiss === close) dismiss = undefined;
     if (restoreFocus && owner.isConnected) owner.focus({ preventScroll: true });
@@ -40,7 +44,8 @@ export function showContextMenu(
     }
     const command = element("button", item.danger ? "context-menu-danger" : undefined, item.label);
     command.type = "button";
-    command.setAttribute("role", "menuitem");
+    command.setAttribute("role", item.checked === undefined ? "menuitem" : "menuitemradio");
+    if (item.checked !== undefined) command.setAttribute("aria-checked", String(item.checked));
     command.tabIndex = -1;
     command.disabled = Boolean(item.disabled);
     if (!command.disabled) buttons.push(command);
@@ -58,7 +63,7 @@ export function showContextMenu(
   const y = point?.y ?? anchor.bottom;
   menu.style.left = `${Math.max(4, Math.min(x, window.innerWidth - size.width - 4))}px`;
   menu.style.top = `${Math.max(4, Math.min(y, window.innerHeight - size.height - 4))}px`;
-  (buttons[0] ?? menu).focus({ preventScroll: true });
+  (buttons.find(button => button.getAttribute("aria-checked") === "true") ?? buttons[0] ?? menu).focus({ preventScroll: true });
 
   menu.addEventListener("keydown", (event) => {
     const index = buttons.indexOf(document.activeElement as HTMLButtonElement);

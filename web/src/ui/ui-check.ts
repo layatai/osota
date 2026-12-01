@@ -5,7 +5,7 @@ import {
   ColorPicker, ContentUnavailableView, DatePicker, Form, Gauge, Grid, GridRow, Group, GroupBox, Image, Label, LabeledContent,
   LazyHGrid, Link, Menu, ProgressView, ScrollView, SecureField, Section,
   Button, CommandMenu, Divider, DisclosureGroup, ForEach, KeyboardShortcutLabel, mount, Picker, Slider, state, Stepper, Table, TableColumn, TabView,
-  Text, TextEditor, TextField, Toggle, VStack,
+  Text, TextEditor, TextField, Toggle, ToolbarItem, ToolbarItemGroup, VStack,
 } from "./index";
 import { appIcon } from "../icons";
 
@@ -159,6 +159,23 @@ results.disposeStopsUpdates = detached.textContent === "n=4" && !host.contains(e
   const initial = element.textContent === "⌃⌥←" && element.getAttribute("aria-label") === "control + option + Left Arrow";
   key.value = "Enter";
   results.keyboardShortcutLabel = initial && element.textContent === "⌃⌥↩";
+  dispose();
+}
+
+{
+  const icon = state("arrow.right");
+  const { element, dispose } = mount(host, Text("Page").toolbar(
+    ToolbarItem("principal", TextField("Address", state("").binding)),
+    ToolbarItemGroup("navigation", Button("Back", () => {}), Button("Forward", () => {})),
+    ToolbarItem("secondaryAction", Image({ systemName: () => icon.value })),
+  ));
+  const bar = element.querySelector('[role="toolbar"]')!;
+  results.toolbarPlacements = [...bar.children].map(node => node.getAttribute("data-placement")).join() === "leading,principal,trailing" &&
+    bar.children[0]?.querySelectorAll("button").length === 2 && Boolean(bar.children[1]?.querySelector("input"));
+  const path = bar.querySelector("svg path")!;
+  const original = path.getAttribute("d");
+  icon.value = "arrow.clockwise";
+  results.toolbarIconUpdates = Boolean(original && path.getAttribute("d") && path.getAttribute("d") !== original);
   dispose();
 }
 

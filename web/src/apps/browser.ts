@@ -1,18 +1,23 @@
-import { element, json, previewTransportOptions, request, type AppInstance } from "../shared";
-import { Button, HStack, Image, mount as mountView, state, Text, TextField, VStack } from "../ui";
+import { element, json, previewTransportOptions, request, type AppContext, type AppInstance } from "../shared";
+import { Button, HStack, Image, Menu, mount as mountView, state, Text, TextField, Toolbar, ToolbarItem, ToolbarItemGroup, type Value } from "../ui";
 import { browserDOM } from "./browser-dom";
 import { receiveBrowserMedia } from "./browser-video";
 
 type Route = { address: string; url: string };
 type FrameHandoff = { address: string };
 type RenderMode = "dom" | "stream";
+const modes = {
+  frame: { label: "Frame", icon: "rectangle" },
+  dom: { label: "HTML", icon: "chevron.left.forwardslash.chevron.right" },
+  stream: { label: "Video", icon: "play.rectangle" },
+};
 type RenderMessage =
   | { type: "ready" }
   | { type: "error" | "location"; text: string }
   | { type: "video-unavailable" | "dom-error"; text: string; version: number }
   | { type: "frame"; data: string; width: number; height: number; version?: number };
 
-export function mount(host: HTMLElement): AppInstance {
+export function mount(host: HTMLElement, context: AppContext): AppInstance {
   const app = element("div", "os-surface browser-app");
   const viewport = element("div", "browser-viewport");
   const iframe = element("iframe");
@@ -37,6 +42,7 @@ export function mount(host: HTMLElement): AppInstance {
   const status = state("Enter a site or a server address such as localhost:3000.");
   const activeRoute = state<Route | undefined>(undefined);
   const rendering = state<RenderMode | undefined>(undefined);
+  const renderedAddress = state("");
   const history: string[] = [];
   const index = state(-1);
   const length = state(0);
@@ -253,6 +259,7 @@ export function mount(host: HTMLElement): AppInstance {
       return;
     }
     navigation?.abort();
+    renderedAddress.value = "";
     rendering.value = mode;
     const attempt = ++renderAttempt;
     pendingAddress = value;
@@ -350,6 +357,7 @@ export function mount(host: HTMLElement): AppInstance {
                 status.value = message.text;
                 break;
               case "location":
+                renderedAddress.value = message.text;
                 address.value = message.text;
                 if (status.value === "Opening interactive view…") status.value = "";
                 break;
@@ -448,7 +456,7 @@ export function mount(host: HTMLElement): AppInstance {
     }
   }
 
-  const tool = (label: string, systemName: string, action: () => void) =>
+  const tool = (label: Value<string>, systemName: Value<string>, action: () => void) =>
     Button(Image({ systemName }), action).buttonStyle("plain").className("browser-tool")
       .accessibilityLabel(label).help(label);
   function selectFrameMode() {
@@ -457,47 +465,53 @@ export function mount(host: HTMLElement): AppInstance {
     void navigate(address.value, "traverse");
   }
 
-  const modeButton = (mode: RenderMode | "frame", title: string, label: string, systemName: string, action: () => void) =>
-    Button(HStack({ spacing: 4 }, Image({ systemName }), Text(title).className("browser-mode-text")), action)
-      .buttonStyle("plain").className("browser-mode").accessibilityLabel(label).help(label)
-      .accessibilityAddTraits("isSelected", () => (rendering.value ?? "frame") === mode);
+  const displayMode = () => rendering.value ?? "frame";
+  const canReload = () => {
+    const loaded = rendering.value ? renderedAddress.value : activeRoute.value?.address;
+    return Boolean(loaded && loaded === address.value.trim());
+  };
+  const submit = () => { void navigate(address.value); };
+  const openInChrome = () => {
+    const route = activeRoute.value;
+    if (route) window.open(route.url, "_blank", "noopener,noreferrer");
+  };
+  const modeMenu = Menu(HStack({ spacing: 0 },
+    Image({ systemName: () => modes[displayMode()].icon }),
+    Image({ systemName: "chevron.down" }).className("browser-menu-chevron"),
+  ), () => [
+    ...(Object.keys(modes) as (keyof typeof modes)[]).map(mode => ({
+      label: modes[mode].label,
+      checked: displayMode() === mode,
+      disabled: mode !== "frame" && !address.value.trim(),
+      action: mode === "frame" ? selectFrameMode : () => { void renderOnServer(mode); },
+    })),
+    null,
+    { label: "Open in Chrome", action: openInChrome, disabled: !activeRoute.value },
+  ]).buttonStyle("plain").className("browser-tool browser-mode-menu")
+    .accessibilityLabel(() => `Page display: ${modes[displayMode()].label}`).help("Page display");
 
-  const controls = VStack({ alignment: "leading", spacing: 0 },
-    HStack({ spacing: 10 },
-      HStack({ spacing: 2 },
-        tool("Back", "chevron.left", () => step(-1)).disabled(() => index.value <= 0),
-        tool("Forward", "chevron.right", () => step(1)).disabled(() => index.value + 1 >= length.value),
-      ),
-      HStack({ spacing: 2 },
-        TextField("Website address", address.binding).attribute("inputmode", "url").attribute("spellcheck", "false")
-          .modifier((node) => { addressField = node; return node; })
-          .onKeyPress(({ key, event }) => {
-            if (key !== "Enter" || event.isComposing) return "ignored";
-            void navigate(address.value);
-            return "handled";
-          }).frame({ maxWidth: Infinity }),
-        tool("Go", "arrow.right", () => { void navigate(address.value); }).disabled(() => !address.value.trim()),
-        tool("Reload", "arrow.clockwise", reload)
-          .disabled(() => !rendering.value && !activeRoute.value),
-      ).frame({ maxWidth: Infinity }).className("browser-address"),
-      HStack({ spacing: 6 },
-        HStack({ spacing: 2 },
-          modeButton("frame", "Frame", "Direct iframe", "desktopcomputer", selectFrameMode),
-          modeButton("dom", "HTML", "HTML view", "chevron.left.forwardslash.chevron.right", () => { void renderOnServer("dom"); })
-            .disabled(() => !address.value.trim()),
-          modeButton("stream", "Video", "Video streaming", "play.rectangle", () => { void renderOnServer("stream"); })
-            .disabled(() => !address.value.trim()),
-        ).className("browser-mode-group").attribute("role", "group").accessibilityLabel("Page display"),
-        tool("Open in Chrome", "arrow.up.right", () => {
-          const route = activeRoute.value;
-          if (route) window.open(route.url, "_blank", "noopener,noreferrer");
-        }).disabled(() => !activeRoute.value),
-      ),
-    ).frame({ maxWidth: Infinity }).className("browser-toolbar"),
-    Text(() => status.value).accessibilityAddTraits("updatesFrequently").font("caption")
-      .className("browser-status").hidden(() => !status.value),
-  ).frame({ maxWidth: Infinity }).className("browser-chrome");
-  const { dispose } = mountView(app, controls);
+  const toolbar = Toolbar(
+    ToolbarItemGroup("navigation", HStack({ spacing: 0 },
+      tool("Back", "chevron.left", () => step(-1)).disabled(() => index.value <= 0),
+      tool("Forward", "chevron.right", () => step(1)).disabled(() => index.value + 1 >= length.value),
+    )),
+    ToolbarItem("principal", HStack({ spacing: 0 },
+      TextField("Website address", address.binding).attribute("inputmode", "url").attribute("spellcheck", "false")
+        .modifier((node) => { addressField = node; return node; })
+        .onSubmit(submit).frame({ maxWidth: Infinity }),
+      tool(() => canReload() ? "Reload" : "Go", () => canReload() ? "arrow.clockwise" : "arrow.right", () => {
+        if (canReload()) reload();
+        else submit();
+      }).disabled(() => !address.value.trim()),
+    ).className("browser-address")),
+    ToolbarItemGroup("secondaryAction",
+      modeMenu,
+      tool("Open in Chrome", "arrow.up.right", openInChrome).className("browser-open").disabled(() => !activeRoute.value),
+    ),
+  ).className("browser-toolbar").accessibilityLabel("Browser navigation");
+  const { dispose: disposeToolbar } = mountView(context.windowToolbar ?? app, toolbar);
+  const { dispose: disposeStatus } = mountView(app, Text(() => status.value).accessibilityAddTraits("updatesFrequently").font("caption")
+    .className("browser-status").hidden(() => !status.value));
   app.append(viewport);
   host.append(app);
   return {
@@ -510,7 +524,8 @@ export function mount(host: HTMLElement): AppInstance {
       observer.disconnect();
       window.clearTimeout(resizeTimer);
       window.cancelAnimationFrame(pointerFrame);
-      dispose();
+      disposeStatus();
+      disposeToolbar();
     },
   };
 }

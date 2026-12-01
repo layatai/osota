@@ -49,6 +49,7 @@ Osota UI gives app code SwiftUI's shape: declarative views, stacks, chained modi
 | `.onTapGesture`, `.onKeyPress` | same; `onKeyPress` returns `"handled"` or `"ignored"` | event listeners |
 | `.accessibilityLabel`, `.accessibilityAddTraits(.updatesFrequently)` | same | `aria-label`, `role="status"` + `aria-live` |
 | `.gridCellColumns(2)`, `.help("…")`, `.lineLimit(1)` | same | `grid-column: span 2`, `title`, ellipsis |
+| `.toolbar { ToolbarItem(placement: .principal) { … } }` | `.toolbar(ToolbarItem("principal", …))` | The principal item is centered, with separate leading and trailing groups. |
 | custom `ViewModifier` | `.modifier(el => …)` | direct DOM access |
 
 ## Core design
@@ -111,11 +112,35 @@ The ported Calculator in `web/src/apps/calculator.ts` is the full working exampl
 | Content | `Text`, `Label`, `Image(systemName:)`, `ContentUnavailableView`, `ProgressView`, `Gauge`, `Link` |
 | Controls | `Button` (with `role`), `Toggle`, `TextField`, `SecureField`, `TextEditor` (with selection binding), `Picker`, `Menu`, `Slider`, `Stepper`, `DatePicker`, `ColorPicker` |
 | Collections | `ForEach`, `List`, `Table` + `TableColumn` (single selection, keyboard row navigation, double-click or Enter to open) |
-| Presentation | `.sheet`, `.alert`, `.confirmationDialog`, `.contextMenu`, `.toolbar`, `.overlay` |
+| Presentation | `.sheet`, `.alert`, `.confirmationDialog`, `.contextMenu`, `.toolbar` with `ToolbarItem` / `ToolbarItemGroup`, `.overlay` |
 | Events | `.onTapGesture(count:)`, `.onKeyPress`, `.onSubmit`, `.onChange(of:)`, `.onAppear`, `.onDisappear`, `.task`, `.keyboardShortcut`, `.focused`, `.onDrag`, `.dropDestination` |
 | Commands | `CommandMenu` reads `Button`s with `.keyboardShortcut` and `.disabled`, and `Divider()`s. `KeyboardShortcutLabel` displays a shortcut without registering it. |
 
 `Image(systemName:)` draws Osota's own 16 px icons under SF Symbol names, with no Apple assets. Unknown names render empty. Three modifiers are Osota extensions with no SwiftUI equivalent: `.readOnly`, `.attribute` and `.className`. The last two exist for migration styling.
+
+## Toolbar placements
+
+The TypeScript API maps SwiftUI’s placement names to a macOS-style toolbar: `navigation` and `primaryAction` lead, `principal` centers, and `secondaryAction` and `automatic` trail. Items within a placement keep their declaration order. Existing calls with plain views still create a toolbar row in declaration order.
+
+```ts
+content.toolbar(
+  ToolbarItemGroup("navigation", back, forward),
+  ToolbarItem("principal", addressField),
+  ToolbarItem("secondaryAction", displayMenu),
+)
+```
+
+The same placement structure in native SwiftUI:
+
+```swift
+content.toolbar {
+    ToolbarItemGroup(placement: .navigation) { back; forward }
+    ToolbarItem(placement: .principal) { addressField }
+    ToolbarItem(placement: .secondaryAction) { displayMenu }
+}
+```
+
+For a unified window title bar, Osota’s `Toolbar(...)` view lets an app mount the same items into `AppContext.windowToolbar` and dispose of them when its window closes. `Toolbar` and that host are web-specific; on native macOS apply `.windowToolbarStyle(.unifiedCompact)` to the scene.
 
 ## Global menu bar
 

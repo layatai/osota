@@ -4,6 +4,8 @@ export type AppName = "files" | "terminal" | "editor" | "notes" | "calculator" |
 export const terminalFont = { family: 'Menlo, "DejaVu Sans Mono", monospace', size: 13, lineHeight: 1.24 };
 
 export type AppContext = {
+  /** Optional title-bar host for apps with a unified toolbar. */
+  windowToolbar?: HTMLElement;
   openApp(name: AppName): void;
   openFile(path: string, location?: string): void;
 };
