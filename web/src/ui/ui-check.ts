@@ -5,7 +5,7 @@ import {
   ColorPicker, ContentUnavailableView, DatePicker, Form, Gauge, Grid, GridRow, Group, GroupBox, Image, Label, LabeledContent,
   LazyHGrid, Link, Menu, ProgressView, ScrollView, SecureField, Section,
   Button, CommandMenu, Divider, DisclosureGroup, ForEach, KeyboardShortcutLabel, mount, Picker, Slider, state, Stepper, Table, TableColumn, TabView,
-  Text, TextEditor, TextField, Toggle, ToolbarItem, ToolbarItemGroup, VStack,
+  Text, TextEditor, TextField, Toggle, ToolbarItem, ToolbarItemGroup, VStack, type Tab,
 } from "./index";
 import { appIcon } from "../icons";
 
@@ -176,6 +176,23 @@ results.disposeStopsUpdates = detached.textContent === "n=4" && !host.contains(e
   const original = path.getAttribute("d");
   icon.value = "arrow.clockwise";
   results.toolbarIconUpdates = Boolean(original && path.getAttribute("d") && path.getAttribute("d") !== original);
+  dispose();
+}
+
+{
+  const first: Tab = { label: "First", content: TextField("Address", state("unchanged").binding) };
+  const second: Tab = { label: "Second", content: Text("Second panel") };
+  const items = state([first]);
+  const { element, dispose } = mount(host, TabView(() => items.value));
+  const panel = element.querySelector('[role="tabpanel"]');
+  items.value = [first, second];
+  const tabs = [...element.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
+  tabs[0].dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+  const selected = tabs[1].getAttribute("aria-selected") === "true" && tabs[1] === document.activeElement;
+  tabs[0].click();
+  items.value = [first];
+  results.dynamicTabViewPreservesPanels = selected && element.querySelector('[role="tabpanel"]') === panel &&
+    !tabs[1].isConnected && tabs[0].getAttribute("aria-controls") === panel?.id;
   dispose();
 }
 

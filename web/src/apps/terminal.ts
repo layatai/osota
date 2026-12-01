@@ -3,9 +3,14 @@ import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
 import { element, previewTransportOptions, terminalFont, type AppInstance } from "../shared";
 import { Button, CommandMenu, Divider, HStack, mount as mountView, Spacer, state, Text } from "../ui";
+import { mountAppTabs } from "../ui/app-tabs";
 import "./terminal.css";
 
 export function mount(host: HTMLElement): AppInstance {
+  return mountAppTabs(host, "Terminal", (panel, tab) => mountShell(panel, tab.slot), { title: slot => `Shell ${slot}` });
+}
+
+function mountShell(host: HTMLElement, slot: number): AppInstance {
   // xterm.js owns the screen; the footer and menus use Osota UI.
   const app = element("div", "terminal-app");
   const body = element("div", "terminal-screen");
@@ -127,10 +132,11 @@ export function mount(host: HTMLElement): AppInstance {
       term.reset();
       // A minimized window still needs to send its existing terminal size.
       fit.fit();
-      const greeting = new Uint8Array(4);
+      const greeting = new Uint8Array(slot === 1 ? 4 : 5);
       const size = new DataView(greeting.buffer);
       size.setUint16(0, Math.max(2, Math.min(600, term.cols)));
       size.setUint16(2, Math.max(2, Math.min(300, term.rows)));
+      if (slot !== 1) greeting[4] = slot;
       lastSize = term.cols + "×" + term.rows;
       send(2, greeting);
       const reader = stream.readable.getReader();

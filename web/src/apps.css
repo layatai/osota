@@ -517,6 +517,15 @@
 .settings-presets { flex-wrap: wrap; }
 .settings-presets .ui-button { white-space: nowrap; }
 .network-detail { white-space: pre-wrap; overflow-wrap: anywhere; }
+.app-tabs { height: 100%; }
+.app-tabs .ui-tab-strip { flex: 0 0 var(--window-header); padding-inline-end: var(--space-1); border-bottom: 1px solid var(--line); }
+.app-content[data-app="terminal"] .app-tabs .ui-tab-strip { border-color: #ffffff28; }
+.app-tabs .ui-tab-bar { justify-content: start; padding-block: 2px; scrollbar-width: none; }
+.app-tabs .ui-tab-item { flex: 0 0 auto; max-width: min(11rem, 75%); border-radius: var(--radius-sm); }
+.app-tabs .ui-tab-item:has(> .ui-tab[aria-selected="true"]) { background: var(--accent); color: #fff; }
+.app-tabs .ui-tab:focus-visible { outline-offset: -2px; }
+.app-tabs .app-tab-new.ui-button { flex: none; display: grid; place-items: center; width: 24px; }
+.app-tab-panel { flex: 1 1 auto; min-width: 0; min-height: 0; }
 .browser-app { display: flex; flex-direction: column; height: 100%; min-height: 0; background: var(--paper); }
 .browser-toolbar.ui-toolbar--placed {
   --browser-control: 28px;

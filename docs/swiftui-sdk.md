@@ -39,6 +39,7 @@ Osota UI gives app code SwiftUI's shape: declarative views, stacks, chained modi
 | `TextField("Name", text: $name)` | `TextField("Name", name.binding)` | `<input>`, two-way binding |
 | `Toggle("Wrap", isOn: $wrap)` | `Toggle("Wrap", wrap.binding)` | checkbox with `role="switch"` |
 | `ForEach(items) { … }`, `List` | `ForEach(() => items.value, row)`, `List(…)` | rows rebuilt when the array changes |
+| `TabView(selection:)` | `TabView(() => tabs.value, selected.binding)` | Dynamic tabs preserve mounted panels; keep the same `Tab` object to retain a panel. |
 | `LazyVGrid(columns: …)` | `LazyVGrid({ columns: 4, spacing: 4 }, …)` | CSS grid that fills the offered width |
 | `.padding()`, `.padding(.horizontal, 12)` | `.padding()`, `.padding(12, "horizontal")` | padding |
 | `.frame(maxWidth: .infinity, alignment: .trailing)` | `.frame({ maxWidth: Infinity, alignment: "trailing" })` | grows along the parent stack's axis |
@@ -117,6 +118,10 @@ The ported Calculator in `web/src/apps/calculator.ts` is the full working exampl
 | Commands | `CommandMenu` reads `Button`s with `.keyboardShortcut` and `.disabled`, and `Divider()`s. `KeyboardShortcutLabel` displays a shortcut without registering it. |
 
 `Image(systemName:)` draws Osota's own 16 px icons under SF Symbol names, with no Apple assets. Unknown names render empty. Three modifiers are Osota extensions with no SwiftUI equivalent: `.readOnly`, `.attribute` and `.className`. The last two exist for migration styling.
+
+## Tabs
+
+`TabView` accepts a static list or a function returning the current tabs, plus an optional selection binding. It links each tab to its panel and supports arrow keys, Home, and End. Osota’s optional `close` action and toolbar accessory add window-style tabs; Files, Terminal, and Browser use `mountAppTabs` to manage each panel’s app lifecycle. Switching only hides panels, so an iframe or shell is not rebuilt.
 
 ## Toolbar placements
 

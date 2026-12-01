@@ -1,5 +1,6 @@
 import type { MenuItem } from '../context-menu'
 import { json, request, withQuery, type AppContext, type AppInstance } from '../shared'
+import { mountAppTabs } from '../ui/app-tabs'
 import {
   Button, Color, CommandMenu, Divider, HStack, Image, Label, Link, List, Menu, mount as mountView, NavigationSplitView,
   Picker, Spacer, state, Table, TableColumn, Text, TextField, View, VStack,
@@ -18,6 +19,10 @@ const fileURL = (path: string, location: string) => withQuery('/api/file', { pat
 const errorColor = '#8a3f34'
 
 export function mount(host: HTMLElement, context: AppContext): AppInstance {
+  return mountAppTabs(host, 'Files', (panel, tab) => mountFolder(panel, context, tab.setTitle), { title: () => 'Workspace' })
+}
+
+function mountFolder(host: HTMLElement, context: AppContext, setTitle: (title: string) => void): AppInstance {
   const directory = state('.')
   const location = state('Workspace')
   const locations = state(['Workspace'])
@@ -63,6 +68,7 @@ export function mount(host: HTMLElement, context: AppContext): AppInstance {
       const previous = target === directory.value && targetLocation === location.value ? selectedPath.value : undefined
       location.value = targetLocation
       directory.value = target
+      setTitle(target === '.' ? targetLocation : target.split('/').at(-1) ?? target)
       entries.value = next
       loaded = true
       selectedPath.value = next.some(entry => entry.path === previous) ? previous : undefined

@@ -96,7 +96,7 @@ func attach(ctx context.Context, conn net.Conn, socket string, config Config, se
 	if kind != 2 {
 		return errors.New("initial terminal resize required")
 	}
-	size, err := decodeSize(data)
+	session, size, err := decodeGreeting(data)
 	if err != nil {
 		return err
 	}
@@ -111,7 +111,7 @@ func attach(ctx context.Context, conn net.Conn, socket string, config Config, se
 		return command
 	}
 	sessionLock.Lock()
-	err = prepareSession(ctx, tmux, config, size)
+	err = prepareSession(ctx, tmux, config, session, size)
 	sessionLock.Unlock()
 	if err != nil {
 		return err
@@ -119,14 +119,14 @@ func attach(ctx context.Context, conn net.Conn, socket string, config Config, se
 
 	// tmux paints the current screen on attach. Prefix its retained history into
 	// the scrollback so a fresh emulator can also read output from before attach.
-	history, err := tmux(ctx, "capture-pane", "-p", "-e", "-t", "osota:", "-S", "-3000", "-E", "-1").Output()
+	history, err := tmux(ctx, "capture-pane", "-p", "-e", "-t", "="+session+":", "-S", "-3000", "-E", "-1").Output()
 	if err == nil && len(history) > 0 {
 		if _, err := conn.Write([]byte("\033[0m" + crlf(string(history)))); err != nil {
 			return err
 		}
 	}
 
-	command := tmux(ctx, "attach-session", "-t", "osota")
+	command := tmux(ctx, "attach-session", "-t", "="+session)
 	command.Env = append(command.Environ(), "TERM=xterm-256color")
 	ptmx, err := pty.StartWithSize(command, size)
 	if err != nil {
@@ -164,15 +164,15 @@ func attach(ctx context.Context, conn net.Conn, socket string, config Config, se
 	return err
 }
 
-func prepareSession(ctx context.Context, tmux func(context.Context, ...string) *exec.Cmd, config Config, size *pty.Winsize) error {
-	if tmux(ctx, "has-session", "-t", "osota").Run() == nil {
+func prepareSession(ctx context.Context, tmux func(context.Context, ...string) *exec.Cmd, config Config, session string, size *pty.Winsize) error {
+	if tmux(ctx, "has-session", "-t", "="+session).Run() == nil {
 		return nil
 	}
 	shell := []string{"/bin/bash"}
 	if config.LoginShell != "" {
 		shell = []string{config.LoginShell, "-l"}
 	}
-	args := []string{"new-session", "-d", "-s", "osota", "-c", config.Workspace, "-x", fmt.Sprint(size.Cols), "-y", fmt.Sprint(size.Rows), "--"}
+	args := []string{"new-session", "-d", "-s", session, "-c", config.Workspace, "-x", fmt.Sprint(size.Cols), "-y", fmt.Sprint(size.Rows), "--"}
 	args = append(args, shell...)
 	args = append(args,
 		";", "set-option", "-g", "status", "off",
@@ -207,6 +207,20 @@ func readFrame(r io.Reader) (byte, []byte, error) {
 	data := make([]byte, length)
 	_, err := io.ReadFull(r, data)
 	return header[0], data, err
+}
+
+func decodeGreeting(data []byte) (string, *pty.Winsize, error) {
+	session := "osota"
+	if len(data) == 5 {
+		if slot := data[4]; slot >= 2 && slot <= 8 {
+			session = fmt.Sprintf("osota-%d", slot)
+		} else {
+			return "", nil, errors.New("invalid terminal tab")
+		}
+		data = data[:4]
+	}
+	size, err := decodeSize(data)
+	return session, size, err
 }
 
 func decodeSize(data []byte) (*pty.Winsize, error) {

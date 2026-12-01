@@ -122,9 +122,13 @@
 .ui-stepper > .ui-button:first-child { border-radius: var(--radius-sm) 0 0 var(--radius-sm); }
 .ui-stepper > .ui-button:last-child { border-left: 0; border-radius: 0 var(--radius-sm) var(--radius-sm) 0; }
 .ui-tabs { display: flex; flex-direction: column; min-height: 0; }
-.ui-tab-bar { display: flex; justify-content: center; gap: 2px; padding: var(--space-1); }
-.ui-tab { padding: 2px 12px; border: 0; border-radius: var(--radius-sm); color: inherit; background: transparent; cursor: pointer; }
+.ui-tab-strip { display: flex; align-items: center; min-width: 0; }
+.ui-tab-bar { display: flex; flex: 1 1 auto; justify-content: safe center; gap: 2px; min-width: 0; padding: var(--space-1); overflow: auto; }
+.ui-tab-item { display: flex; align-items: center; min-width: 0; }
+.ui-tab { min-width: 0; padding: 2px var(--space-2); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; border: 0; border-radius: var(--radius-sm); color: inherit; background: transparent; cursor: pointer; }
 .ui-tab[aria-selected="true"] { color: #fff; background: var(--accent); }
+.ui-tab-close.ui-button { flex: none; min-height: 20px; width: 20px; padding: 0; }
+.ui-tab-close .ui-image { width: 12px; height: 12px; }
 .ui-drop-target { outline: 2px solid #568265; outline-offset: -2px; background: #d7e9d9 !important; }
 
 /* ---- Table ---- */

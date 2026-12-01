@@ -818,31 +818,93 @@ export function NavigationSplitView(options: { sidebar: View; detail: View; side
   });
 }
 
-export type Tab = { label: string; systemImage?: string; content: View };
-export function TabView(tabs: Tab[], selection?: Binding<number>): View {
+export type Tab = { label: Value<string>; systemImage?: string; content: View; close?: () => void };
+let tabID = 0;
+export function TabView(tabs: Value<Tab[]>, selection?: Binding<number>, options: { label?: string; accessory?: View } = {}): View {
   return new View(() => {
-    const own = state(0);
-    const selected = selection ?? own.binding;
+    const selected = selection ?? state(0).binding;
     const node = el("div", "ui-tabs");
+    const strip = el("div", "ui-tab-strip");
     const bar = el("div", "ui-tab-bar");
     bar.setAttribute("role", "tablist");
-    const panels = tabs.map((tab, i) => {
-      const button = el("button", "ui-tab");
-      button.type = "button";
-      button.setAttribute("role", "tab");
-      button.textContent = tab.label;
-      button.addEventListener("click", () => selected.set(i));
-      bar.append(button);
-      const panel = tab.content.render();
-      panel.setAttribute("role", "tabpanel");
-      bind(() => selected.get() === i, (active) => {
-        button.setAttribute("aria-selected", String(active));
-        button.tabIndex = active ? 0 : -1;
-        panel.hidden = !active;
+    if (options.label) bar.setAttribute("aria-label", options.label);
+    strip.append(bar);
+    if (options.accessory) strip.append(options.accessory.render());
+    node.append(strip);
+    const rendered = new Map<Tab, { row: HTMLElement; button: HTMLButtonElement; panel: HTMLElement; dispose: () => void }>();
+    const activate = (index: number) => {
+      selected.set(index);
+      const tab = read(tabs)[index];
+      const button = tab && rendered.get(tab)?.button;
+      button?.focus({ preventScroll: true });
+      button?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    };
+    const close = (tab: Tab) => {
+      tab.close?.();
+      activate(selected.get());
+    };
+    effect(() => {
+      const list = read(tabs), active = selected.get();
+      untracked(() => {
+        for (const [tab, entry] of rendered) if (!list.includes(tab)) {
+          entry.dispose();
+          entry.row.remove();
+          entry.panel.remove();
+          rendered.delete(tab);
+        }
+        list.forEach((tab, index) => {
+          let entry = rendered.get(tab);
+          if (!entry) {
+            const id = `ui-tab-${++tabID}`;
+            const [view, dispose] = scoped(() => {
+              const row = el("div", "ui-tab-item");
+              row.setAttribute("role", "presentation");
+              const button = el("button", "ui-tab");
+              button.type = "button";
+              button.id = id;
+              button.setAttribute("role", "tab");
+              button.setAttribute("aria-controls", `${id}-panel`);
+              bind(tab.label, label => { button.textContent = label; button.title = label; });
+              button.addEventListener("click", () => activate(read(tabs).indexOf(tab)));
+              row.append(button);
+              if (tab.close) {
+                row.append(Button(Image({ systemName: "xmark" }), () => close(tab)).buttonStyle("plain")
+                  .accessibilityLabel(() => `Close ${read(tab.label)} tab`).attribute("tabindex", "-1")
+                  .hidden(() => read(tabs).length < 2).className("ui-tab-close").render());
+              }
+              const panel = tab.content.render();
+              panel.id = `${id}-panel`;
+              panel.setAttribute("role", "tabpanel");
+              panel.setAttribute("aria-labelledby", id);
+              return { row, button, panel };
+            });
+            entry = { ...view, dispose };
+            rendered.set(tab, entry);
+            node.append(entry.panel);
+          }
+          if (bar.children[index] !== entry.row) bar.insertBefore(entry.row, bar.children[index] ?? null);
+          entry.button.setAttribute("aria-selected", String(active === index));
+          entry.button.tabIndex = active === index ? 0 : -1;
+          entry.panel.hidden = active !== index;
+        });
       });
-      return panel;
     });
-    node.append(bar, ...panels);
+    bar.addEventListener("keydown", event => {
+      if (!(event.target instanceof HTMLElement) || !event.target.matches('[role="tab"]')) return;
+      const list = read(tabs), index = selected.get();
+      if (!list.length) return;
+      switch (event.key) {
+        case "ArrowLeft": activate((index + list.length - 1) % list.length); break;
+        case "ArrowRight": activate((index + 1) % list.length); break;
+        case "Home": activate(0); break;
+        case "End": activate(list.length - 1); break;
+        case "Delete": if (list.length > 1 && list[index]?.close) close(list[index]); else return; break;
+        default: return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+    });
+    scope?.push(() => { for (const entry of rendered.values()) entry.dispose(); });
     return node;
   });
 }

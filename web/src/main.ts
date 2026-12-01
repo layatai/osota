@@ -183,7 +183,8 @@ function renderMenus() {
   if (renderedFor === active && renderedInstance === active?.instance) return;
   renderedFor = active;
   renderedInstance = active?.instance;
-  appMenus.replaceChildren(...activeMenus().map((menu, i) => makeMenu(menu.title, () => menu.items, i === 0)));
+  appMenus.replaceChildren(...activeMenus().map((menu, i) => makeMenu(menu.title,
+    () => activeMenus().find(current => current.title === menu.title)?.items ?? [], i === 0)));
 }
 
 function layoutCommands(win: DesktopWindow): Command[] {
@@ -309,10 +310,10 @@ function terminalSize(): { width: number; height: number } {
     const glyph = Math.ceil(m.fontBoundingBoxAscent + m.fontBoundingBoxDescent) || Math.ceil(terminalFont.size * 1.2);
     cell = { width: m.width, height: Math.ceil(glyph * terminalFont.lineHeight) };
   }
-  // 80×24 cells + screen margin (2×8 wide, 2×4 tall) + xterm scrollbar allowance (16) + header (28+1) + footer (24) + border (2).
+  // 80×24 cells + screen margins, scrollbar, window header, tab bar, footer and border.
   return {
     width: Math.ceil(80 * cell.width) + 16 + 16 + 2,
-    height: 24 * cell.height + 8 + 29 + 24 + 2,
+    height: 24 * cell.height + 8 + 29 + 28 + 24 + 2,
   };
 }
 

@@ -34,6 +34,12 @@ Drag a file or folder onto another folder to move it there. Drop onto **Home** o
 
 Use the **Window** menu to tile the focused Osota window into halves, quarters, or thirds, maximize it, or restore its previous size. Press **⌃⌥ + an arrow** for a half, **⌃⌥↩** to maximize, and **⌃⌥⌫** to restore. Drag a title bar to an edge or corner to preview a layout, then release to apply it. Turn off drag snapping in **Settings → Desktop & Dock**. These controls are inspired by [Rectangle](https://github.com/rxhanson/Rectangle) and work only inside Osota.
 
+### Work in tabs
+
+Files, Terminal, and Browser have a **+** button for a new tab. Use Left and Right Arrow with the tab bar focused to switch tabs, or Delete to close a selected tab when more than one is open. Files keeps a separate folder in each tab. Browser keeps each page and its history, with up to two **HTML** or **Video** sessions at once.
+
+Each numbered Terminal tab attaches to a separate workspace shell. Closing a tab detaches it without stopping its commands. Opening that number again reconnects to the same shell while the workspace service is running.
+
 ### Add websites to the desktop
 
 Open **Settings → Web Apps**, enter a name and a full website URL, then select **Add Web App**. The shortcut appears in the dock and in **Search Apps** (⌘K). It opens in a new browser tab. Shortcuts are saved in this browser profile and can be removed from the same Settings pane.

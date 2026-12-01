@@ -172,7 +172,7 @@ func TestHTTP3FilesAndTerminalReconnect(t *testing.T) {
 	}
 	response.Body.Close()
 
-	withTerminal := func(run func(*webtransport.Stream)) {
+	withTerminal := func(slot byte, run func(*webtransport.Stream)) {
 		t.Helper()
 		transport := &webtransport.Transport{TLSClientConfig: tlsClient}
 		defer transport.Close()
@@ -191,12 +191,16 @@ func TestHTTP3FilesAndTerminalReconnect(t *testing.T) {
 		if err := stream.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
 			t.Fatal(err)
 		}
-		frame(t, stream, 2, []byte{0, 100, 0, 24})
+		greeting := []byte{0, 100, 0, 24}
+		if slot != 1 {
+			greeting = append(greeting, slot)
+		}
+		frame(t, stream, 2, greeting)
 		run(stream)
 	}
 	pidPattern := regexp.MustCompile(`osota_pid_([0-9]+)`)
 	var pid1 string
-	withTerminal(func(stream *webtransport.Stream) {
+	withTerminal(1, func(stream *webtransport.Stream) {
 		frame(t, stream, 1, []byte("printf 'osota_pid_%s\\n' \"$$\"; printf 'hello from terminal' > shared.txt; "+
 			"while [ ! -e resume-gate ]; do sleep 0.05; done; printf 'osota_continued_%s\\n' \"$$\"\r"))
 		pid1 = terminalOutput(t, stream, pidPattern)
@@ -221,7 +225,21 @@ func TestHTTP3FilesAndTerminalReconnect(t *testing.T) {
 		}
 		time.Sleep(25 * time.Millisecond)
 	}
-	withTerminal(func(stream *webtransport.Stream) {
+	var pid2 string
+	withTerminal(2, func(stream *webtransport.Stream) {
+		// Tab 1 is still waiting for resume-gate; tab 2 must have its own shell.
+		frame(t, stream, 1, []byte("printf 'osota_pid_%s\\n' \"$$\"\r"))
+		pid2 = terminalOutput(t, stream, pidPattern)
+		if pid2 == pid1 {
+			t.Fatal("terminal tabs share a shell process")
+		}
+	})
+	withTerminal(2, func(stream *webtransport.Stream) {
+		if restored := terminalOutput(t, stream, pidPattern); restored != pid2 {
+			t.Fatalf("tab 2 reopened in PID %s, want %s", restored, pid2)
+		}
+	})
+	withTerminal(1, func(stream *webtransport.Stream) {
 		// Restore the screen before releasing the command that ran through detach.
 		if restored := terminalOutput(t, stream, pidPattern); restored != pid1 {
 			t.Fatalf("replay PID %s, want %s", restored, pid1)

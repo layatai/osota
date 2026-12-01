@@ -55,13 +55,14 @@ func registerBrowser(mux *http.ServeMux, relays *browser.Relays, wt *webtranspor
 }
 
 func serveBrowserRenderer(server *webtransport.Server) http.HandlerFunc {
-	running := make(chan struct{}, 1)
+	// Bound Chromium memory on the host while allowing two server-rendered tabs.
+	running := make(chan struct{}, 2)
 	return func(w http.ResponseWriter, r *http.Request) {
 		select {
 		case running <- struct{}{}:
 			defer func() { <-running }()
 		default:
-			http.Error(w, "A Browser renderer is already open", http.StatusTooManyRequests)
+			http.Error(w, "Two Browser renderer sessions are already open", http.StatusTooManyRequests)
 			return
 		}
 		session, err := server.Upgrade(w, r)

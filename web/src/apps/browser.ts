@@ -1,5 +1,6 @@
 import { element, json, previewTransportOptions, request, type AppContext, type AppInstance } from "../shared";
 import { Button, HStack, Image, Menu, mount as mountView, state, Text, TextField, Toolbar, ToolbarItem, ToolbarItemGroup, type Value } from "../ui";
+import { mountAppTabs } from "../ui/app-tabs";
 import { browserDOM } from "./browser-dom";
 import { receiveBrowserMedia } from "./browser-video";
 
@@ -18,6 +19,11 @@ type RenderMessage =
   | { type: "frame"; data: string; width: number; height: number; version?: number };
 
 export function mount(host: HTMLElement, context: AppContext): AppInstance {
+  return mountAppTabs(host, "Browser", (panel, tab) => mountPage(panel, tab.setTitle, tab.windowToolbar),
+    { title: () => "New Tab", windowToolbar: context.windowToolbar });
+}
+
+function mountPage(host: HTMLElement, setTitle: (title: string) => void, windowToolbar?: HTMLElement): AppInstance {
   const app = element("div", "os-surface browser-app");
   const viewport = element("div", "browser-viewport");
   const iframe = element("iframe");
@@ -150,6 +156,7 @@ export function mount(host: HTMLElement, context: AppContext): AppInstance {
       if (current.signal.aborted) return;
       activeRoute.value = route;
       address.value = route.address;
+      setTitle(URL.parse(route.address)?.host ?? "");
       iframe.hidden = false;
       iframe.src = route.url;
       if (historyMode === "push") remember(route.address);
@@ -204,6 +211,7 @@ export function mount(host: HTMLElement, context: AppContext): AppInstance {
       upstream.hash = url.hash;
       activeRoute.value = { address: upstream.href, url: url.href };
       if (upstream.href !== route.address) address.value = upstream.href;
+      setTitle(upstream.host);
       redirectHops = 0;
       remember(upstream.href);
     } else if (event.data.type === "osota-html-link" && navigator.userActivation.isActive &&
@@ -359,6 +367,7 @@ export function mount(host: HTMLElement, context: AppContext): AppInstance {
               case "location":
                 renderedAddress.value = message.text;
                 address.value = message.text;
+                setTitle(URL.parse(message.text)?.host ?? "");
                 if (status.value === "Opening interactive view…") status.value = "";
                 break;
             }
@@ -509,7 +518,7 @@ export function mount(host: HTMLElement, context: AppContext): AppInstance {
       tool("Open in Chrome", "arrow.up.right", openInChrome).className("browser-open").disabled(() => !activeRoute.value),
     ),
   ).className("browser-toolbar").accessibilityLabel("Browser navigation");
-  const { dispose: disposeToolbar } = mountView(context.windowToolbar ?? app, toolbar);
+  const { dispose: disposeToolbar } = mountView(windowToolbar ?? app, toolbar);
   const { dispose: disposeStatus } = mountView(app, Text(() => status.value).accessibilityAddTraits("updatesFrequently").font("caption")
     .className("browser-status").hidden(() => !status.value));
   app.append(viewport);
