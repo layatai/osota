@@ -28,6 +28,14 @@ class WaylandPreviewTests(unittest.TestCase):
         self.assertEqual(desktop.root_position(3), (1, 25, 89))
         self.assertEqual(desktop.dirty, {1})
 
+    def test_queued_input_cannot_reach_an_unmapped_window(self):
+        desktop = agent.Desktop.__new__(agent.Desktop)
+        desktop.windows = {"1": {"id": "1"}}
+        desktop.surfaces = {1: agent.Surface(SimpleNamespace(wid=1), visible=True)}
+        desktop.dirty = set()
+        desktop.destroy(1)
+        self.assertEqual(desktop.execute({"kind": "key", "window": "1", "code": "KeyQ", "phase": "up"}), "stale")
+
     def test_allowlist_rejects_relative_executables(self):
         with tempfile.TemporaryDirectory() as directory:
             file = pathlib.Path(directory) / "apps.json"

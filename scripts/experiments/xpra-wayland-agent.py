@@ -191,11 +191,19 @@ class Desktop:
     def unmap(self, wid):
         self.mark(wid)
         self.surfaces[wid].visible = False
-        if self.focused == wid:
+
+    def mapped_surface(self, wid):
+        item = self.surfaces.get(wid)
+        return item if item is not None and item.visible else None
+
+    def reconcile_input(self):
+        # Do not send new input or configure events from inside a surface teardown callback.
+        if self.focused is not None and self.mapped_surface(self.focused) is None:
             self.release()
-        if self.hover == wid:
+        elif self.hover is not None and self.mapped_surface(self.hover) is None:
             self.pointer.leave_surface()
             self.hover = None
+            self.buttons.clear()
 
     def destroy(self, wid):
         self.unmap(wid)
@@ -271,19 +279,22 @@ class Desktop:
                                          if any(code.startswith(prefix) for code in self.held_keys)))
 
     def release(self):
-        for button in self.buttons:
-            self.pointer.click(button, False, {})
+        if self.mapped_surface(self.hover):
+            for button in self.buttons:
+                self.pointer.click(button, False, {})
         self.buttons.clear()
-        for code in self.held_keys:
-            key, _ = self.keys.get_keycode_for_keyname(KEYS.get(code, ""))
-            if key >= 0:
-                self.keys.press_key(key, False)
+        focused = self.mapped_surface(self.focused)
+        if focused:
+            for code in self.held_keys:
+                key, _ = self.keys.get_keycode_for_keyname(KEYS.get(code, ""))
+                if key >= 0:
+                    self.keys.press_key(key, False)
         self.held_keys.clear()
         self.modifiers()
         self.pointer.leave_surface()
         self.keys.focus(0)
-        if self.focused in self.surfaces:
-            self.surfaces[self.focused].native.focus(False)
+        if focused:
+            focused.native.focus(False)
         self.focused = self.hover = None
 
     def execute(self, cmd):
@@ -306,10 +317,12 @@ class Desktop:
             return None
         if target not in self.windows:
             return "stale"
+        wid = int(target)
+        item = self.mapped_surface(wid)
+        if item is None:
+            return "stale"
         if any(w.get("modal") and w.get("parentId") == target for w in self.windows.values()):
             return "denied"
-        wid = int(target)
-        item = self.surfaces[wid]
         if kind == "focus":
             if self.focused != wid:
                 self.release()
@@ -375,6 +388,7 @@ class Desktop:
         while not stopped.is_set():
             select.select([fd], [], [], 0.025)
             self.compositor.process_events()
+            self.reconcile_input()
             while not self.commands.empty():
                 cmd, lease, response = self.commands.get_nowait()
                 try:
@@ -557,6 +571,8 @@ def main():
             for child in desktop.children:
                 if child.poll() is None:
                     child.terminate()
+            desktop.pointer.cleanup()
+            desktop.keys.cleanup()
             desktop.compositor.cleanup()
 
 
