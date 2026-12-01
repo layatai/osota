@@ -1,6 +1,6 @@
 # Remote windows: platform-neutral protocol
 
-Status: [Linux Apps](../README.md#linux-apps) supports an opt-in managed X11 session. The [loopback-only demo](../README.md#preview-the-remote-windows-protocol) still exercises the shared-session contract. Native Wayland, Windows, and macOS are later targets.
+Status: [Linux Apps](../README.md#linux-apps) supports an opt-in managed X11 session. The [loopback-only demo](../README.md#preview-the-remote-windows-protocol) still exercises the shared-session contract. A [separate native Wayland preview](wayland-preview.md) uses the same protocol. Windows and macOS are later targets.
 
 ## Boundary
 
@@ -23,13 +23,15 @@ type Session = {
   id: string;                 // opaque, gateway-assigned
   generation: string;         // changes when the backing desktop is replaced
   mode: 'managed' | 'shared';
-  apps: { id: string; label: string }[]; // empty if launch is unavailable
+  apps: { id: string; label: string; iconPng?: string }[]; // empty if launch is unavailable
 };
 
 type RemoteWindow = {
   id: string;                 // stable and never reassigned within a generation
   title: string;
   parentId?: string;          // owned dialog or transient window
+  modal?: boolean;            // blocks only the named parent
+  iconPng?: string;           // base64 PNG, at most 4 KiB decoded
   content: { width: number; height: number; revision: number }; // logical units
   state: 'ready' | 'unavailable'; // e.g. temporarily uncapturable while minimized
   can: { input: boolean; resize: boolean; requestClose: boolean };
@@ -71,7 +73,7 @@ For each accepted watch, the server opens a unidirectional stream. It starts wit
 
 | Platform | Starting adapter | Constraints |
 |---|---|---|
-| Linux | Private Xvfb with XComposite capture and XTEST input, behind the existing agent boundary. | Chosen over reimplementing an Xpra client. X11 apps and X11 toolkit modes are supported. Native Wayland still needs a separate compositor adapter; [Xpra's experimental Wayland backend](https://github.com/Xpra-org/xpra/blob/master/docs/Usage/Seamless.md) remains a candidate. |
+| Linux | Private Xvfb with XComposite capture and XTEST input, behind the existing agent boundary. | Chosen over reimplementing an Xpra client. X11 apps and X11 toolkit modes are supported. The [Wayland preview](wayland-preview.md) wraps Xpra's experimental compositor in a separate private agent. |
 | Windows | An agent in the signed-in user's interactive session, using [Windows Graphics Capture](https://learn.microsoft.com/en-us/windows/uwp/audio-video-camera/screen-capture) for selected windows. | Start view-only. [SendInput](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-sendinput) is subject to UIPI; do not promise control of elevated windows or secure desktops. Treat RemoteApp or a managed session as a later adapter. |
 | macOS | A signed-in user agent using [ScreenCaptureKit](https://developer.apple.com/documentation/screencapturekit) for selected windows. | Capture needs Screen Recording permission. Validate input/window management separately with [Accessibility authorization](https://developer.apple.com/documentation/applicationservices/1459186-axisprocesstrustedwithoptions). Do not promise headless sessions or controllability of every captured window. |
 

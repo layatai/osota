@@ -75,7 +75,7 @@ In **Frame**, links to the current site use its relay, including links that ask 
 Linux Apps is opt-in. It launches allowlisted X11 applications in a private, headless Xvfb session on the Linux host. Each top-level window appears inside Osota with its own controls. A browser reload or desktop-service restart does not stop the native applications; stopping the Linux Apps service does.
 
 1. Install `Xvfb`, `xauth`, and the applications you want to run. On a host without an X server, `/tmp/.X11-unix` must exist as a root-owned directory with mode `1777` (normally created by the X server packages or systemd-tmpfiles).
-2. Create `~/.local/state/osota/data/app/linux-apps.json` as the user running Osota. List executable paths and fixed arguments. Do not allowlist executables you do not trust: they run with the Osota service account's permissions.
+2. Create `~/.local/state/osota/data/app/linux-apps.json` as the user running Osota. List executable paths and fixed arguments. An optional absolute `icon` path to a PNG (up to 128×128 and 64 KiB) supplies its Apps drawer icon and a fallback for its native window icon. Do not allowlist executables you do not trust: they run with the Osota service account's permissions.
 
    ```json
    [
@@ -92,7 +92,7 @@ Linux Apps is opt-in. It launches allowlisted X11 applications in a private, hea
    Environment=OSOTA_REMOTE_DESKTOP_SOCKET=%t/osota-linux-apps/desktop.sock
    ```
 
-The [remote windows protocol](docs/remote-windows.md) also defines the boundary for future Wayland, Windows, and macOS adapters. Native dropdowns are drawn inside their app window and clipped at its edges. Native Wayland apps, desktop sharing, clipboard, audio, and software keyboard or IME input are not supported by this X11 adapter.
+The [remote windows protocol](docs/remote-windows.md) also defines the boundary for future Wayland, Windows, and macOS adapters. Native dropdowns are drawn inside their app window and clipped at its edges. Modal dialogs block their parent window without blocking other apps. Native Wayland apps, desktop sharing, clipboard, audio, and software keyboard or IME input are not supported by this X11 adapter. Native Wayland has a separate [experimental preview](docs/wayland-preview.md).
 
 ## Build
 
