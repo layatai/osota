@@ -96,7 +96,7 @@ The [remote windows protocol](docs/remote-windows.md) also defines the boundary 
 
 ### Show installed Linux apps
 
-An optional `data/app/linux-catalog.json` lists the installed app names in **Apps**. It does not enable any new launches. Only the agent's configured allowlist can launch apps. On a Linux host with Python GObject introspection (`python-gobject` on Arch), export apps visible to the host desktop menu:
+An optional `data/app/linux-catalog.json` lists installed apps in **Apps**. Only configured native allowlists can launch native apps. On Omarchy, direct HTTPS website shortcuts open in a browser tab instead of invoking the host launcher. Other entries are marked **Not enabled**. On a Linux host with Python GObject introspection (`python-gobject` on Arch), export apps visible to the host desktop menu:
 
 ```sh
 catalog="$HOME/.local/state/osota/data/app/linux-catalog.json"
@@ -106,7 +106,7 @@ python3 scripts/export-linux-app-catalog.py > "$tmp" && mv -f "$tmp" "$catalog"
 rm -f "$tmp"
 ```
 
-Run this with the desktop's `XDG_CURRENT_DESKTOP` set (for example, `Hyprland` on Omarchy). Refresh the snapshot after installing apps, then reload the browser. Entries marked **Catalog only** cannot launch from Osota.
+Run this with the desktop's `XDG_CURRENT_DESKTOP` set (for example, `Hyprland` on Omarchy). Pass the paths to your native allowlist files after `scripts/export-linux-app-catalog.py` to mark their matching entries **Native app offline** when the agent isn't connected. Refresh the snapshot after changing the menu or allowlists, then reload the browser.
 
 ## Build
 

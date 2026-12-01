@@ -7,7 +7,7 @@ import "./ui/ui.css";
 import { appIcon, remoteAppIcon } from "./icons";
 import { modalStack } from "./window-modal";
 import { formatPattern, loadSettings } from "./calendar/format";
-import { applyDesktopSettings, loadWebApps, webAppsEvent, webAppsKey } from "./desktop-settings";
+import { applyDesktopSettings, loadWebApps, parseWebApp, webAppsEvent, webAppsKey } from "./desktop-settings";
 import { ariaShortcut, formatShortcut } from "./keyboard-shortcut";
 import { fitBounds, layoutBounds, snapTarget, windowLayouts, type Bounds, type WindowLayout } from "./window-layout";
 
@@ -737,6 +737,7 @@ const launcher = document.querySelector<HTMLDialogElement>("#launcher")!;
 const launcherInput = document.querySelector<HTMLInputElement>("#launcher-input")!;
 const launcherResults = document.querySelector<HTMLUListElement>("#launcher-results")!;
 type LauncherApp = { label: string; icon: () => HTMLElement; open?: () => void; isOpen?: () => boolean; hint?: string };
+type CatalogApp = { label: string; url?: string; native?: boolean };
 const builtInApps: LauncherApp[] = names.map((name) => ({
   label: apps[name].label,
   icon: () => appIcon(name),
@@ -753,11 +754,15 @@ let loadingCatalog: Promise<void> | undefined;
 let matches: LauncherApp[] = [];
 let selected = 0;
 
+function openWebsite(url: string) {
+  window.open(url, "_blank", "noopener,noreferrer");
+}
+
 function renderWebApps() {
   webApps = loadWebApps().map(({ label, url }) => ({
     label,
     icon: () => appIcon("web", label, url),
-    open: () => { window.open(url, "_blank", "noopener,noreferrer"); },
+    open: () => openWebsite(url),
   }));
   webAppDock.replaceChildren(...webApps.map((app) => {
     const shortcut = button(app.label, () => { closeMenus(); app.open?.(); });
@@ -826,8 +831,12 @@ function openLauncher() {
   renderLauncher();
   launcher.showModal();
   launcherInput.focus();
-  loadingCatalog ??= request<string[] | undefined>("/api/linux-apps").then((labels) => {
-    installedApps = (labels ?? []).map((label) => ({ label, icon: () => remoteAppIcon(label), hint: "Catalog only" }));
+  loadingCatalog ??= request<CatalogApp[] | undefined>("/api/linux-apps").then((apps) => {
+    installedApps = (apps ?? []).map(({ label, url, native }) => {
+      const website = url?.startsWith("https://") && parseWebApp(label, url);
+      if (website) return { label, icon: () => remoteAppIcon(label), open: () => openWebsite(website.url), hint: "Website" };
+      return { label, icon: () => remoteAppIcon(label), hint: native ? "Native app offline" : "Not enabled" };
+    });
     if (launcher.open) renderLauncher();
   }).catch(() => { loadingCatalog = undefined; });
 }
@@ -954,7 +963,7 @@ if (["127.0.0.1", "localhost", "[::1]"].includes(location.hostname) && new URLSe
           label: app.label,
           icon: () => remoteAppIcon(app.label, app.iconPng),
           open: launch && (() => launch(app.id)),
-          hint: launch ? label : "Disconnected",
+          hint: launch ? label : "Native app offline",
         })));
         if (launcher.open) renderLauncher();
       } });
