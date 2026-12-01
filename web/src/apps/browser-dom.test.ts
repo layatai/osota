@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { readDOMPacket } from "./browser-dom";
-import { videoBytes } from "./browser-video";
+import { streamBytes } from "../stream-bytes";
 
 function packet(payload: Uint8Array, sequence: number, decodedSize = 0) {
   const header = new Uint8Array(12);
@@ -17,7 +17,7 @@ function packet(payload: Uint8Array, sequence: number, decodedSize = 0) {
       controller.close();
     },
   });
-  return videoBytes(stream.getReader());
+  return streamBytes(stream.getReader());
 }
 
 test("reads compressed DOM packets across stream chunks and detects missing deltas", async () => {

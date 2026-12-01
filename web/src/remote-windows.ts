@@ -1,0 +1,309 @@
+import { previewTransportOptions, type AppInstance } from "./shared";
+import { streamBytes } from "./stream-bytes";
+import "./remote-windows.css";
+
+const version = 1;
+const maxPNG = 4 * 1024 * 1024;
+type Size = { width: number; height: number };
+type WindowInfo = {
+  id: string;
+  title: string;
+  parentId?: string;
+  content: Size & { revision: number };
+  state: "ready" | "unavailable";
+  can: { input: boolean; resize: boolean; requestClose: boolean };
+};
+type Snapshot = { id: string; generation: string; mode: "managed" | "shared"; windows: WindowInfo[] };
+type Message = { version?: number; snapshot?: Snapshot; event?: { upsert?: WindowInfo; remove?: string }; reply?: number; error?: string };
+type Command = { kind: string; window: string; [key: string]: string | number };
+type Attachment = {
+  transport: WebTransport;
+  send(body: { watch?: string; unwatch?: string; command?: Command }): number;
+};
+export type OpenRemoteWindow = (key: string, label: string, size: Size, view: HTMLElement, app: AppInstance) => {
+  rename(title: string): void;
+  remove(): void;
+};
+type View = {
+  info: WindowInfo;
+  canvas: HTMLCanvasElement;
+  refresh(): void;
+  shell: ReturnType<OpenRemoteWindow>;
+  watch?: number;
+  streamFailed?: boolean;
+  drawnRevision?: number;
+};
+
+export function contentPoint(x: number, y: number, box: Size & { left: number; top: number }, pixels: Size, logical: Size) {
+  const scale = Math.min(box.width / pixels.width, box.height / pixels.height);
+  if (!Number.isFinite(scale) || scale <= 0) return;
+  const width = pixels.width * scale;
+  const height = pixels.height * scale;
+  const u = (x - box.left - (box.width - width) / 2) / width;
+  const v = (y - box.top - (box.height - height) / 2) / height;
+  if (u >= 0 && u < 1 && v >= 0 && v < 1) return { x: u * logical.width, y: v * logical.height };
+}
+
+export function startRemoteWindows(openWindow: OpenRemoteWindow) {
+  const notice = document.createElement("div");
+  notice.className = "remote-notice";
+  notice.setAttribute("role", "status");
+  document.querySelector(".desktop")!.append(notice);
+  if (typeof WebTransport === "undefined") {
+    notice.textContent = "Remote windows require WebTransport.";
+    return;
+  }
+  const views = new Map<string, View>();
+  const dismissed = new Set<string>();
+  let snapshot: Snapshot | undefined;
+  let attached: Attachment | undefined;
+  let retry = 0;
+  let stopped = false;
+
+  const command = (window: string, kind: string, data?: Record<string, string | number>) => attached?.send({ command: { window, kind, ...data } });
+  const resetFrame = (view: View) => {
+    if (view.drawnRevision !== undefined) command(view.info.id, "releaseInput");
+    view.drawnRevision = undefined;
+    if (view.canvas.width || view.canvas.height) view.canvas.width = view.canvas.height = 0;
+  };
+  function syncWatch(view: View) {
+    const id = view.info.id;
+    const visible = !document.hidden && view.canvas.getClientRects().length > 0;
+    if (!visible || !attached || view.info.state !== "ready") {
+      if (view.watch !== undefined) attached?.send({ unwatch: id });
+      view.watch = undefined;
+      resetFrame(view);
+    } else if (view.watch === undefined) {
+      view.streamFailed = false;
+      view.watch = attached.send({ watch: id });
+    }
+    view.refresh();
+  }
+  function upsert(info: WindowInfo) {
+    const existing = views.get(info.id);
+    if (existing) {
+      if (existing.info.content.revision !== info.content.revision) resetFrame(existing);
+      if (existing.info.can.input && !info.can.input) command(info.id, "releaseInput");
+      existing.info = info;
+      existing.shell.rename(info.title);
+      syncWatch(existing);
+      return;
+    }
+    if (dismissed.has(info.id)) return;
+    const panel = document.createElement("div");
+    panel.className = "remote-content";
+    panel.dataset.remoteWindow = info.id;
+    if (info.parentId) panel.dataset.remoteParent = info.parentId;
+    const canvas = document.createElement("canvas");
+    canvas.tabIndex = 0;
+    const status = document.createElement("div");
+    status.className = "remote-status";
+    status.setAttribute("role", "status");
+    panel.append(canvas, status);
+    const refresh = () => {
+      const label = view.info.title;
+      if (canvas.getAttribute("aria-label") !== label) canvas.setAttribute("aria-label", label);
+      const text = !attached ? "Reconnecting…" : view.info.state !== "ready" ? "Window unavailable" :
+        view.streamFailed ? "Window stream unavailable" : view.drawnRevision === undefined ? "Waiting for window…" :
+        view.info.can.input ? "" : "View only";
+      if (status.textContent !== text) status.textContent = text;
+    };
+    const liveInput = () => attached && !document.hidden && view.info.can.input && view.info.state === "ready" && view.drawnRevision !== undefined;
+    const release = () => { command(info.id, "releaseInput"); };
+    canvas.addEventListener("focus", () => { if (liveInput()) command(info.id, "focus"); });
+    canvas.addEventListener("blur", release);
+    for (const phase of ["down", "up"] as const) {
+      canvas.addEventListener(`key${phase}` as "keydown" | "keyup", (event) => {
+        if (!liveInput() || event.key === "Tab" || event.isComposing) return;
+        event.preventDefault();
+        if (phase === "down") command(info.id, "focus");
+        command(info.id, "key", { code: event.code, phase });
+      });
+      canvas.addEventListener(`pointer${phase}` as "pointerdown" | "pointerup", (event) => {
+        if (!liveInput() || !event.isPrimary || event.button !== 0) return;
+        const point = contentPoint(event.clientX, event.clientY, canvas.getBoundingClientRect(), canvas, view.info.content);
+        if (!point) {
+          if (phase === "up") release();
+          return;
+        }
+        if (phase === "down") {
+          canvas.focus({ preventScroll: true });
+          command(info.id, "focus");
+          canvas.setPointerCapture(event.pointerId);
+        }
+        command(info.id, "pointer", { ...point, button: event.button, phase, revision: view.info.content.revision });
+      });
+    }
+    canvas.addEventListener("pointercancel", release);
+    const observer = new ResizeObserver(() => syncWatch(view));
+    const key = JSON.stringify([snapshot!.id, snapshot!.generation, info.id]);
+    const shell = openWindow(key, info.title, info.content, panel, {
+      activate: () => canvas.focus({ preventScroll: true }),
+      canClose() {
+        if (snapshot?.mode === "managed" && view.info.can.requestClose) {
+          command(info.id, "requestClose");
+          return false;
+        }
+        dismissed.add(info.id);
+        return true;
+      },
+      dispose() {
+        release();
+        views.delete(info.id);
+        if (view.watch !== undefined) attached?.send({ unwatch: info.id });
+        resetFrame(view);
+        observer.disconnect();
+      },
+    });
+    const view: View = { info, canvas, refresh, shell };
+    views.set(info.id, view);
+    observer.observe(canvas);
+    syncWatch(view);
+  }
+  function reconcile(next: Snapshot, connection: Attachment) {
+    const replace = snapshot?.id !== next.id || snapshot.generation !== next.generation;
+    if (replace) dismissed.clear();
+    const present = new Set(next.windows.map((win) => win.id));
+    for (const [id, view] of views) if (replace || !present.has(id)) view.shell.remove();
+    snapshot = next;
+    attached = connection;
+    for (const window of next.windows) upsert(window);
+  }
+
+  async function play(connection: Attachment, stream: ReadableStream<Uint8Array>) {
+    const reader = stream.getReader();
+    const read = streamBytes(reader);
+    let ended: (() => void) | undefined;
+    try {
+      const prefix = await read(4);
+      if (!prefix || attached !== connection) return;
+      const watch = new DataView(prefix.buffer).getUint32(0);
+      const view = [...views.values()].find((candidate) => candidate.watch === watch);
+      if (!view) return;
+      const current = () => attached === connection && view.watch === watch && views.get(view.info.id) === view;
+      ended = () => {
+        if (!current()) return;
+        view.streamFailed = true;
+        resetFrame(view);
+        view.refresh();
+      };
+      while (current()) {
+        const header = await read(16);
+        if (!header || !current()) break;
+        const fields = new DataView(header.buffer);
+        const revision = fields.getUint32(0), width = fields.getUint32(4), height = fields.getUint32(8), length = fields.getUint32(12);
+        if (!width || width > 4096 || !height || height > 4096 || length < 24 || length > maxPNG) return;
+        const bytes = await read(length);
+        if (!bytes || !current()) return;
+        if (revision !== view.info.content.revision) continue;
+        const png = new DataView(bytes.buffer);
+        // Check IHDR before decoding so the PNG cannot claim a larger canvas than its frame header.
+        if (png.getUint32(12) !== 0x49484452 || png.getUint32(16) !== width || png.getUint32(20) !== height) return;
+        const bitmap = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
+        try {
+          if (!current() || revision !== view.info.content.revision || bitmap.width !== width || bitmap.height !== height) continue;
+          view.canvas.width = width;
+          view.canvas.height = height;
+          view.canvas.getContext("2d")?.drawImage(bitmap, 0, 0);
+          view.drawnRevision = revision;
+          view.refresh();
+        } finally { bitmap.close(); }
+      }
+    } finally {
+      ended?.();
+      await reader.cancel().catch(() => {});
+      reader.releaseLock();
+    }
+  }
+
+  async function connect() {
+    if (stopped) return;
+    notice.textContent = "Connecting to remote windows…";
+    let transport: WebTransport | undefined;
+    let timeout = 0;
+    try {
+      const url = new URL("/remote-desktop", location.origin);
+      const options = await previewTransportOptions(url.hostname);
+      if (stopped) return;
+      const current = transport = new WebTransport(url, options);
+      void current.closed.catch(() => {});
+      timeout = window.setTimeout(() => current.close(), 8000);
+      await current.ready;
+      const control = await current.createBidirectionalStream();
+      const writer = control.writable.getWriter();
+      const encoder = new TextEncoder();
+      const decoder = new TextDecoder();
+      let sequence = 0;
+      const write = (data: object) => writer.write(encoder.encode(JSON.stringify(data) + "\n"));
+      const connection: Attachment = { transport: current, send(body) {
+        const id = ++sequence;
+        void write({ id, ...body }).catch(() => current.close());
+        return id;
+      } };
+      const media = current.incomingUnidirectionalStreams.getReader();
+      void (async () => {
+        try {
+          for (;;) {
+            const next = await media.read();
+            if (next.done) return;
+            void play(connection, next.value).catch(() => {});
+          }
+        } finally { media.releaseLock(); }
+      })().catch(() => current.close());
+      await write({ version });
+      const reader = control.readable.getReader();
+      let buffered = "";
+      try {
+        for (;;) {
+          const chunk = await reader.read();
+          if (chunk.done) break;
+          buffered += decoder.decode(chunk.value, { stream: true });
+          let end: number;
+          while ((end = buffered.indexOf("\n")) >= 0) {
+            if (end > 256 * 1024) throw new Error("Oversized remote desktop event");
+            const msg = JSON.parse(buffered.slice(0, end)) as Message;
+            buffered = buffered.slice(end + 1);
+            if (!attached) {
+              if (!msg.snapshot || msg.version !== version) throw new Error("Unsupported remote desktop protocol");
+              clearTimeout(timeout);
+              retry = 0;
+              notice.textContent = "";
+              reconcile(msg.snapshot, connection);
+            } else if (msg.event?.upsert) upsert(msg.event.upsert);
+            else if (msg.event?.remove) views.get(msg.event.remove)?.shell.remove();
+            else if (msg.error) {
+              const failed = [...views.values()].find((view) => view.watch === msg.reply);
+              if (failed) {
+                failed.streamFailed = true;
+                resetFrame(failed);
+                failed.refresh();
+              }
+            }
+          }
+          if (buffered.length > 256 * 1024) throw new Error("Oversized remote desktop event");
+        }
+      } finally { reader.releaseLock(); }
+    } catch {
+      // Reattach without replaying commands or holding old frame subscriptions.
+    } finally {
+      clearTimeout(timeout);
+      attached = undefined;
+      transport?.close();
+      for (const view of views.values()) syncWatch(view);
+      if (!stopped) {
+        notice.textContent = "Remote windows disconnected. Retrying…";
+        window.setTimeout(connect, Math.min(5000, 500 * 2 ** Math.min(retry++, 4)));
+      }
+    }
+  }
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) command("", "releaseInput");
+    for (const view of views.values()) syncWatch(view);
+  });
+  window.addEventListener("pagehide", (event) => {
+    if (!event.persisted) stopped = true;
+    attached?.transport.close();
+  });
+  void connect();
+}

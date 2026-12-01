@@ -1,45 +1,21 @@
+import { streamBytes, type ReadStreamBytes } from "../stream-bytes";
+
 type Dimensions = { width: number; height: number };
 type VideoCallbacks = {
   accepts(version: number): boolean;
   draw(frame: VideoFrame, size: Dimensions): void;
   failed(version: number): void;
 };
-export type ReadMediaBytes = ReturnType<typeof videoBytes>;
-
-export function videoBytes(reader: ReadableStreamDefaultReader<Uint8Array>) {
-  let chunk: Uint8Array | undefined;
-  let offset = 0;
-  return async (size: number) => {
-    const bytes = new Uint8Array(size);
-    let filled = 0;
-    while (filled < size) {
-      if (!chunk || offset === chunk.length) {
-        const next = await reader.read();
-        if (next.done) {
-          if (filled) throw new Error("Incomplete video packet");
-          return undefined;
-        }
-        chunk = next.value;
-        offset = 0;
-      }
-      const count = Math.min(size - filled, chunk.length - offset);
-      bytes.set(chunk.subarray(offset, offset + count), filled);
-      filled += count;
-      offset += count;
-    }
-    return bytes;
-  };
-}
 
 export async function receiveBrowserMedia(transport: WebTransport, callbacks: VideoCallbacks,
-  receiveDOM: (read: ReadMediaBytes, reader: ReadableStreamDefaultReader<Uint8Array>) => Promise<void>) {
+  receiveDOM: (read: ReadStreamBytes, reader: ReadableStreamDefaultReader<Uint8Array>) => Promise<void>) {
   const incoming = transport.incomingUnidirectionalStreams.getReader();
   let latestSequence = 0;
   let attached: ReadableStreamDefaultReader<Uint8Array> | undefined;
 
   async function play(stream: ReadableStream<Uint8Array>) {
     const reader = stream.getReader();
-    const read = videoBytes(reader);
+    const read = streamBytes(reader);
     let decoder: VideoDecoder | undefined;
     try {
       const kind = await read(4);

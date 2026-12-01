@@ -1,0 +1,29 @@
+.remote-content {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--paper);
+}
+.remote-content canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  touch-action: manipulation;
+}
+.remote-content canvas:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.remote-status, .remote-notice {
+  position: absolute;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--paper);
+  color: var(--muted);
+  pointer-events: none;
+}
+.remote-status { inset: auto var(--space-1) var(--space-1) auto; }
+.remote-notice { inset: var(--space-2) auto auto var(--space-2); z-index: 8; }
+.remote-status:empty, .remote-notice:empty { padding: 0; }
+.dock:has([data-remote-dock]) { overflow-x: auto; scrollbar-width: none; }
+.dock:has([data-remote-dock]) .dock-item { flex-shrink: 0; }
+.dock:has([data-remote-dock]) .dock-item:focus-visible { outline-offset: -2px; }

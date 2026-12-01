@@ -1,4 +1,5 @@
 import { monitorConnection } from "./connection";
+import type { OpenRemoteWindow } from "./remote-windows";
 import { bindContextMenu, type MenuItem } from "./context-menu";
 import "./style.css";
 import "./apps.css";
@@ -26,8 +27,12 @@ const GAP = 8; // --desk-gap
 const CASCADE = 24;
 let cascadeFrom: { x: number; y: number } | undefined;
 
+type WindowSpec = { width: number; height: number; minWidth: number; minHeight: number; unifiedToolbar?: boolean };
 type DesktopWindow = {
-  name: AppName;
+  key: string;
+  label: string;
+  spec: WindowSpec;
+  title: HTMLElement;
   element: HTMLElement;
   host: HTMLElement;
   toolbar?: HTMLElement;
@@ -43,7 +48,8 @@ type DesktopWindow = {
   ready?: Promise<AppInstance | undefined>;
 };
 
-const windows = new Map<AppName, DesktopWindow>();
+const windows = new Map<string, DesktopWindow>();
+let remoteWindowSerial = 0;
 const names = Object.keys(apps) as AppName[];
 const dock = document.querySelector<HTMLElement>("#dock")!;
 const space = document.querySelector<HTMLElement>("#windows")!;
@@ -55,7 +61,7 @@ space.append(snapPreview);
 const appLinks = document.querySelector<HTMLElement>("#app-links")!;
 const windowLinks = document.querySelector<HTMLElement>("#window-links")!;
 const appMenus = document.querySelector<HTMLElement>("#app-menus")!;
-const dockButtons = new Map<AppName, HTMLButtonElement>();
+const dockButtons = new Map<string, HTMLButtonElement>();
 const context: AppContext = {
   openApp: (name) => { void openApp(name); },
   openFile: (path, location) => { void openApp("editor").then((app) => app?.openFile?.(path, location)); },
@@ -167,7 +173,7 @@ function makeMenu(title: string, items: () => Command[], bold = false): HTMLDeta
 function activeMenus(): CommandMenu[] {
   if (!active) return [];
   const win = active;
-  const label = apps[win.name].label;
+  const label = win.label;
   const own = win.instance?.commands ?? [];
   return [
     { title: label, items: [
@@ -231,8 +237,8 @@ function syncWindowState() {
     ...layoutCommands(active),
     null,
   ]) : []), ...linked.map((win) => {
-    const name = apps[win.name].label;
-    const item = button(name, () => { closeMenus(); void openApp(win.name, true); });
+    const name = win.label;
+    const item = button(name, () => { closeMenus(); focusWindow(win, true); });
     item.textContent = name;
     if (win === active) item.setAttribute("aria-current", "true");
     return item;
@@ -286,7 +292,7 @@ function focusNext(previous: DesktopWindow) {
   if (next) focusWindow(next, true);
   else {
     syncWindowState();
-    dockButtons.get(previous.name)?.focus();
+    (dockButtons.get(previous.key) ?? dockButtons.get("files"))?.focus();
   }
 }
 
@@ -295,13 +301,13 @@ function workArea(): Bounds {
   return { x: GAP, y: GAP, width: Math.max(0, view.width - GAP * 2), height: Math.max(0, view.height - GAP * 2) };
 }
 
-function fit(name: AppName, bounds: Bounds): Bounds {
-  const { minWidth, minHeight } = apps[name];
+function fit(win: DesktopWindow, bounds: Bounds): Bounds {
+  const { minWidth, minHeight } = win.spec;
   return fitBounds(workArea(), bounds, minWidth, minHeight);
 }
 
 function placedBounds(win: DesktopWindow, layout: WindowLayout): Bounds {
-  const { minWidth, minHeight } = apps[win.name];
+  const { minWidth, minHeight } = win.spec;
   return layoutBounds(layout, workArea(), win.bounds, minWidth, minHeight);
 }
 
@@ -322,7 +328,7 @@ function terminalSize(): { width: number; height: number } {
 }
 
 function applyBounds(win: DesktopWindow, bounds: Bounds) {
-  const next = fit(win.name, bounds);
+  const next = fit(win, bounds);
   if (win.bounds.width !== next.width) win.element.style.width = `${next.width}px`;
   if (win.bounds.height !== next.height) win.element.style.height = `${next.height}px`;
   if (win.bounds.x !== next.x || win.bounds.y !== next.y) win.element.style.transform = `translate3d(${next.x}px, ${next.y}px, 0)`;
@@ -331,11 +337,10 @@ function applyBounds(win: DesktopWindow, bounds: Bounds) {
 
 // First window centred in the work area; each later one cascades 24 px from the last, wrapping to the top-left.
 // ponytail: windows within 24 px of the work area size can wrap onto the same spot; fine until screens get that small.
-function bestBounds(name: AppName): Bounds {
+function bestBounds(spec: WindowSpec): Bounds {
   const area = workArea();
-  const size = name === "terminal" ? terminalSize() : apps[name];
-  const width = Math.max(apps[name].minWidth, Math.min(size.width, area.width * 0.9));
-  const height = Math.max(apps[name].minHeight, Math.min(size.height, area.height * 0.9));
+  const width = Math.max(spec.minWidth, Math.min(spec.width, area.width * 0.9));
+  const height = Math.max(spec.minHeight, Math.min(spec.height, area.height * 0.9));
   let x = area.x + (area.width - width) / 2;
   let y = area.y + (area.height - height) / 2;
   if (windows.size && cascadeFrom) {
@@ -349,7 +354,7 @@ function bestBounds(name: AppName): Bounds {
 
 function syncPlacement(win: DesktopWindow) {
   const maximized = win.placement?.layout === "maximize";
-  const label = `${maximized ? "Restore" : "Maximize"} ${apps[win.name].label}`;
+  const label = `${maximized ? "Restore" : "Maximize"} ${win.label}`;
   win.maximize.setAttribute("aria-label", label);
   win.maximize.title = label;
   win.element.toggleAttribute("data-maximized", maximized);
@@ -402,7 +407,7 @@ function bindGeometry(win: DesktopWindow, handle: HTMLElement, keyboard: HTMLBut
       if (!moved && Math.hypot(dx, dy) < 4) return;
       if (!moved && win.placement) {
         if (!resize) {
-          const original = fit(win.name, restore);
+          const original = fit(win, restore);
           const grab = (startX - left - initial.x) / initial.width;
           initial = { ...original, x: initial.x + (initial.width - original.width) * grab, y: initial.y };
         }
@@ -468,12 +473,11 @@ function bindGeometry(win: DesktopWindow, handle: HTMLElement, keyboard: HTMLBut
   });
 }
 
-function makeWindow(name: AppName): DesktopWindow {
-  const label = apps[name].label;
+function makeWindow(key: string, label: string, spec: WindowSpec, name?: AppName): DesktopWindow {
   const element = document.createElement("section");
-  element.id = `osota-${name}`;
+  element.id = name ? `osota-${name}` : `osota-remote-${++remoteWindowSerial}`;
   element.className = "desktop-window";
-  element.dataset.app = name;
+  element.dataset.app = name ?? "remote";
   element.setAttribute("aria-label", label);
   element.tabIndex = -1;
 
@@ -485,7 +489,7 @@ function makeWindow(name: AppName): DesktopWindow {
   move.title = "Drag or use arrow keys to move";
   const title = document.createElement("span");
   title.textContent = label;
-  move.append(appIcon(name), title);
+  move.append(appIcon(name ?? "web", label), title);
   const controls = document.createElement("div");
   controls.className = "window-controls";
   const minimize = button(`Minimize ${label}`, () => {
@@ -496,10 +500,7 @@ function makeWindow(name: AppName): DesktopWindow {
   const maximize = button(`Maximize ${label}`, () => maximizeWindow(win));
   const close = button(`Close ${label}`, () => {
     if (win.instance?.canClose?.() === false) return;
-    win.instance?.dispose?.();
-    windows.delete(name);
-    win.element.remove();
-    focusNext(win);
+    removeWindow(win);
   });
   for (const [control, kind] of [[minimize, "minimize"], [maximize, "maximize"], [close, "close"]] as const) {
     control.className = `window-control window-control--${kind}`;
@@ -508,7 +509,7 @@ function makeWindow(name: AppName): DesktopWindow {
   }
   header.append(move);
   let toolbar: HTMLElement | undefined;
-  if ("unifiedToolbar" in apps[name]) {
+  if (spec.unifiedToolbar) {
     header.classList.add("window-header--unified");
     toolbar = document.createElement("div");
     toolbar.className = "window-toolbar";
@@ -518,19 +519,21 @@ function makeWindow(name: AppName): DesktopWindow {
 
   const host = document.createElement("div");
   host.className = "app-content";
-  host.dataset.app = name;
-  host.textContent = `Opening ${label}…`;
-  host.dataset.loading = "true";
+  host.dataset.app = name ?? "remote";
+  if (name) {
+    host.textContent = `Opening ${label}…`;
+    host.dataset.loading = "true";
+  }
   const resize = button(`Resize ${label}`);
   resize.className = "window-resize";
   resize.title = "Drag or use arrow keys to resize";
   element.append(header, host, resize);
   space.append(element);
   const win: DesktopWindow = {
-    name, element, host, toolbar, move, minimize, maximize, close, minimized: false,
+    key, label, spec, title, element, host, toolbar, move, minimize, maximize, close, minimized: false,
     z: 0, bounds: { x: 0, y: 0, width: -1, height: -1 },
   };
-  if (!compact.matches) applyBounds(win, bestBounds(name));
+  if (!compact.matches) applyBounds(win, bestBounds(spec));
   element.addEventListener("pointerdown", () => focusWindow(win), { capture: true });
   element.addEventListener("focusin", () => focusWindow(win));
   header.addEventListener("dblclick", (event) => {
@@ -542,8 +545,16 @@ function makeWindow(name: AppName): DesktopWindow {
   return win;
 }
 
-function mountWindow(win: DesktopWindow): Promise<AppInstance | undefined> {
-  const { name, host } = win;
+function removeWindow(win: DesktopWindow) {
+  if (windows.get(win.key) !== win) return;
+  windows.delete(win.key);
+  win.instance?.dispose?.();
+  win.element.remove();
+  focusNext(win);
+}
+
+function mountWindow(win: DesktopWindow, name: AppName): Promise<AppInstance | undefined> {
+  const { host } = win;
   const { label, load } = apps[name];
   win.ready = load().then(({ mount }) => {
     if (windows.get(name) !== win) return undefined;
@@ -559,7 +570,7 @@ function mountWindow(win: DesktopWindow): Promise<AppInstance | undefined> {
     host.dataset.loading = "true";
     const retry = button(`Retry opening ${label}`, () => {
       host.textContent = `Opening ${label}…`;
-      void mountWindow(win);
+      void mountWindow(win, name);
     });
     retry.textContent = "Retry";
     host.replaceChildren(`Couldn’t open ${label}.`, retry);
@@ -574,11 +585,48 @@ async function openApp(name: AppName, focusContent = true) {
     focusWindow(existing, focusContent);
     return existing.ready;
   }
-  const win = makeWindow(name);
+  const spec = name === "terminal" ? { ...apps[name], ...terminalSize() } : apps[name];
+  const win = makeWindow(name, apps[name].label, spec, name);
   windows.set(name, win);
   focusWindow(win, focusContent);
-  return mountWindow(win);
+  return mountWindow(win, name);
 }
+
+const openRemoteWindow: OpenRemoteWindow = (key, label, size, content, instance) => {
+  const win = makeWindow(key, label, { width: size.width, height: size.height + 28, minWidth: 220, minHeight: 120 });
+  win.host.append(content);
+  const shortcut = button(label, () => { closeMenus(); focusWindow(win, true); });
+  shortcut.className = "dock-item";
+  shortcut.setAttribute("data-remote-dock", "");
+  const caption = document.createElement("span");
+  caption.className = "dock-label";
+  caption.textContent = label;
+  shortcut.append(appIcon("web", label), caption);
+  dock.append(shortcut);
+  dockButtons.set(key, shortcut);
+  win.instance = { ...instance, dispose: () => {
+    shortcut.remove();
+    dockButtons.delete(key);
+    instance.dispose?.();
+  } };
+  windows.set(key, win);
+  focusWindow(win);
+  return {
+    rename(title) {
+      if (title === win.label) return;
+      win.label = win.title.textContent = caption.textContent = title;
+      win.element.setAttribute("aria-label", title);
+      shortcut.setAttribute("aria-label", title);
+      for (const [control, verb] of [[win.move, "Move"], [win.minimize, "Minimize"], [win.close, "Close"]] as const) {
+        control.setAttribute("aria-label", `${verb} ${title}`);
+        if (control !== win.move) control.title = `${verb} ${title}`;
+      }
+      renderedFor = null;
+      syncPlacement(win);
+    },
+    remove: () => removeWindow(win),
+  };
+};
 
 function windowActions(win: DesktopWindow): MenuItem[] {
   if (win.minimized) return [{ label: "Close", action: () => win.close.click() }];
@@ -801,7 +849,7 @@ new ResizeObserver(([entry]) => {
   if (compact.matches) return;
   view = { width: entry.contentRect.width, height: entry.contentRect.height };
   for (const win of windows.values()) {
-    applyBounds(win, win.placement ? placedBounds(win, win.placement.layout) : win.bounds.width < 0 ? bestBounds(win.name) : win.bounds);
+    applyBounds(win, win.placement ? placedBounds(win, win.placement.layout) : win.bounds.width < 0 ? bestBounds(win.spec) : win.bounds);
   }
 }).observe(space);
 
@@ -811,3 +859,6 @@ monitorConnection(document.querySelector("#connection-status")!);
 performance.mark("osota-interactive");
 void openApp("files", false);
 if (!compact.matches) void openApp("terminal", false);
+if (["127.0.0.1", "localhost", "[::1]"].includes(location.hostname) && new URLSearchParams(location.search).has("remote-windows-demo")) {
+  void import("./remote-windows").then(({ startRemoteWindows }) => startRemoteWindows(openRemoteWindow));
+}

@@ -51,11 +51,13 @@ func TestOwnerAndTransportGuards(t *testing.T) {
 		{"different owner", "GET", origin + "/", "", "udp", "100.64.0.4:1234", 403},
 		{"wrong host", "GET", "https://other.example/", "", "tcp", "100.64.0.2:1234", 403},
 		{"terminal tcp", "CONNECT", origin + "/terminal", origin, "tcp", "100.64.0.2:1234", 421},
+		{"remote desktop tcp", "CONNECT", origin + "/remote-desktop", origin, "tcp", "100.64.0.2:1234", 421},
+		{"remote desktop different owner", "CONNECT", origin + "/remote-desktop", origin, "udp", "100.64.0.4:1234", 403},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			r := httptest.NewRequest(test.method, test.target, nil)
 			if test.method == "CONNECT" {
-				r.Host, r.URL.Path = "osota.example", "/terminal"
+				r.Host, r.URL.Path = "osota.example", strings.TrimPrefix(test.target, origin)
 			}
 			r.RemoteAddr = test.peer
 			r.Header.Set("Origin", test.from)
@@ -114,7 +116,7 @@ func TestHTTP3FilesAndTerminalReconnect(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	app := make(chan error, 1)
 	go func() {
-		app <- serve(ctx, []string{"-dev", "-listen", addr, "-origin", origin, "-assets", assets, "-data", data, "-cert", cert, "-key", key, "-terminal-socket", socket})
+		app <- serve(ctx, []string{"-dev", "-remote-windows-demo", "-listen", addr, "-origin", origin, "-assets", assets, "-data", data, "-cert", cert, "-key", key, "-terminal-socket", socket})
 	}()
 	t.Cleanup(func() {
 		cancel()
@@ -199,6 +201,12 @@ func TestHTTP3FilesAndTerminalReconnect(t *testing.T) {
 			t.Fatalf("%s: %s, %s=%q", test.path, response.Status, test.header, response.Header.Get(test.header))
 		}
 	}
+
+	t.Run("remote desktop", func(t *testing.T) {
+		transport := &webtransport.Transport{TLSClientConfig: tlsClient}
+		defer transport.Close()
+		checkRemoteDesktop(t, transport, origin)
+	})
 
 	withTerminal := func(slot byte, run func(*webtransport.Stream)) {
 		t.Helper()

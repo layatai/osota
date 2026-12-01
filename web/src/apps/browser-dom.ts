@@ -1,4 +1,4 @@
-import type { ReadMediaBytes } from "./browser-video";
+import type { ReadStreamBytes } from "../stream-bytes";
 
 const maxPacket = 8 * 1024 * 1024;
 const svgNS = "http://www.w3.org/2000/svg";
@@ -24,7 +24,7 @@ type DOMPacket = {
   assets?: Record<string, string>;
 };
 
-export async function readDOMPacket(read: ReadMediaBytes, sequence: number): Promise<DOMPacket | undefined> {
+export async function readDOMPacket(read: ReadStreamBytes, sequence: number): Promise<DOMPacket | undefined> {
   const header = await read(12);
   if (!header) return undefined;
   const fields = new DataView(header.buffer, header.byteOffset, header.byteLength);
@@ -268,7 +268,7 @@ export function browserDOM(callbacks: {
       const document = frame.contentDocument;
       document?.body?.replaceChildren();
     },
-    async receive(read: ReadMediaBytes, reader: ReadableStreamDefaultReader<Uint8Array>) {
+    async receive(read: ReadStreamBytes, reader: ReadableStreamDefaultReader<Uint8Array>) {
       const header = await read(8);
       if (!header) return;
       const metadata = new DataView(header.buffer, header.byteOffset, header.byteLength);

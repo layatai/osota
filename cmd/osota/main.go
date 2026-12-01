@@ -26,6 +26,7 @@ import (
 	"tailscale.com/client/local"
 
 	"osota/internal/browser"
+	"osota/internal/remotedesktop"
 	"osota/internal/terminal"
 	"osota/internal/workspace"
 )
@@ -69,8 +70,12 @@ func serve(ctx context.Context, args []string) error {
 	listen.StringVar(&cfg.cert, "cert", "", "TLS certificate file")
 	listen.StringVar(&cfg.key, "key", "", "TLS key file")
 	listen.BoolVar(&cfg.dev, "dev", false, "allow the local loopback preview")
+	remoteDemo := listen.Bool("remote-windows-demo", false, "enable the synthetic remote desktop fixture in the loopback preview")
 	if err := listen.Parse(args); err != nil {
 		return err
+	}
+	if *remoteDemo && !cfg.dev {
+		return errors.New("remote windows demo requires -dev")
 	}
 	if cfg.socket == "" {
 		cfg.socket = filepath.Join(cfg.data, "run", "terminal.sock")
@@ -165,6 +170,9 @@ func serve(ctx context.Context, args []string) error {
 		})
 	}
 	mux.HandleFunc("CONNECT /terminal", serveTerminal(wt, cfg.socket))
+	if *remoteDemo {
+		mux.HandleFunc("CONNECT /remote-desktop", remotedesktop.Handler(wt, remotedesktop.NewDemo()))
+	}
 	mux.HandleFunc("GET /manifest.webmanifest", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/manifest+json")
 		http.ServeFile(w, r, filepath.Join(cfg.assets, "manifest.webmanifest"))
@@ -257,7 +265,7 @@ func protect(host, origin string, dev bool, authorise func(*http.Request, string
 			http.Error(w, "Same-origin request required", http.StatusForbidden)
 			return
 		}
-		if !isQUIC && (r.URL.Path == "/terminal" || r.URL.Path == "/browser-render" || (!dev && strings.HasPrefix(r.URL.Path, "/api/"))) {
+		if !isQUIC && (r.URL.Path == "/terminal" || r.URL.Path == "/browser-render" || r.URL.Path == "/remote-desktop" || (!dev && strings.HasPrefix(r.URL.Path, "/api/"))) {
 			http.Error(w, "An HTTP/3 connection is required", http.StatusMisdirectedRequest)
 			return
 		}

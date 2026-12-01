@@ -70,6 +70,10 @@ In **Frame**, links to the current site use its relay, including links that ask 
 
 **Settings → Network** shows the server's hostname, addresses, nameservers, and DNS search domains. It also shows per-interface DNS where systemd-resolved reports it.
 
+## Remote windows (planned)
+
+The [remote windows protocol proposal](docs/remote-windows.md) covers Linux, Windows, and macOS apps rendered inside the Osota desktop.
+
 ## Build
 
 Use Go 1.27.4 and Bun 1.3.14. Run these commands from the checkout root.
@@ -123,6 +127,12 @@ env -i PATH="$PATH" HOME="$osota_preview/data/workspace" \
   bin/osota terminal -socket "$osota_preview/data/run/terminal.sock" \
   -workspace "$osota_preview/data/workspace"
 ```
+
+### Preview the remote windows protocol
+
+Add `-remote-windows-demo` to the `-dev` server command above and open `https://127.0.0.1:8443/?remote-windows-demo` in Chrome. Close other demo tabs first; the preview supports one attached viewer. Click either **Demo document** and type to update its frame. Press **L** to revoke that window's input permission or **D** to stop sharing the read-only dialog. Reload to reattach without resetting the fixture; restart the preview server to reset it.
+
+The demo streams synthetic windows over QUIC. It does not capture native windows or send input to the host OS, and it cannot run outside a loopback preview.
 
 ## Manually deploy in container mode
 

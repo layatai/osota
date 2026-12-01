@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { videoBytes } from "./browser-video";
+import { streamBytes } from "../stream-bytes";
 
 test("reads video headers and payloads across arbitrary QUIC chunk boundaries", async () => {
   const stream = new ReadableStream<Uint8Array>({
@@ -10,7 +10,7 @@ test("reads video headers and payloads across arbitrary QUIC chunk boundaries", 
       controller.close();
     },
   });
-  const read = videoBytes(stream.getReader());
+  const read = streamBytes(stream.getReader());
   expect(await read(4)).toEqual(new Uint8Array([1, 2, 3, 4]));
   expect(await read(3)).toEqual(new Uint8Array([5, 6, 7]));
   expect(await read(1)).toBeUndefined();
