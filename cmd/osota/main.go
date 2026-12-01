@@ -184,7 +184,7 @@ func serve(ctx context.Context, args []string) error {
 		CheckOrigin: func(r *http.Request) bool { return r.Header.Get("Origin") == cfg.origin },
 	}
 	mux := http.NewServeMux()
-	registerAPI(mux, locations, notes)
+	registerAPI(mux, locations, notes, filepath.Join(cfg.data, "app", "linux-catalog.json"))
 	relays := browser.NewRelays(addr, origin, tlsConfig, authorise)
 	defer relays.Close()
 	registerBrowser(mux, relays, wt)

@@ -22,6 +22,7 @@ mkdir -p "$bundle/bin" "$bundle/web" "$bundle/scripts"
 cp Containerfile .dockerignore "$bundle/"
 cp -R web/dist "$bundle/web/"
 cp -R scripts/user-units "$bundle/scripts/"
+cp scripts/export-linux-app-catalog.py "$bundle/scripts/"
 printf '%s\n' "$revision" > "$bundle/SOURCE_COMMIT"
 
 for arch in amd64 arm64; do

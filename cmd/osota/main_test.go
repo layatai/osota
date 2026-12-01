@@ -46,6 +46,7 @@ func TestOwnerAndTransportGuards(t *testing.T) {
 		{"api over quic", "GET", origin + "/api/files", "", "udp", "100.64.0.2:1234", 204},
 		{"health over tcp", "GET", origin + "/api/health", "", "tcp", "100.64.0.2:1234", 421},
 		{"health different owner", "GET", origin + "/api/health", "", "udp", "100.64.0.4:1234", 403},
+		{"Linux catalog different owner", "GET", origin + "/api/linux-apps", "", "udp", "100.64.0.4:1234", 403},
 		{"manifest different owner", "GET", origin + "/manifest.webmanifest", "", "tcp", "100.64.0.4:1234", 403},
 		{"cross origin", "PUT", origin + "/api/file", "https://other.example", "udp", "100.64.0.2:1234", 403},
 		{"different owner", "GET", origin + "/", "", "udp", "100.64.0.4:1234", 403},

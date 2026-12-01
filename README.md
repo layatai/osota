@@ -94,6 +94,20 @@ Linux Apps is opt-in. It launches allowlisted X11 applications in a private, hea
 
 The [remote windows protocol](docs/remote-windows.md) also defines the boundary for future Wayland, Windows, and macOS adapters. Native dropdowns are drawn inside their app window and clipped at its edges. Modal dialogs block their parent window without blocking other apps. Native Wayland apps, desktop sharing, clipboard, audio, and software keyboard or IME input are not supported by this X11 adapter. The [native Wayland preview](docs/wayland-preview.md) can be enabled in the same Apps drawer without replacing X11.
 
+### Show installed Linux apps
+
+An optional `data/app/linux-catalog.json` lists the installed app names in **Apps**. It does not enable any new launches. Only the agent's configured allowlist can launch apps. On a Linux host with Python GObject introspection (`python-gobject` on Arch), export apps visible to the host desktop menu:
+
+```sh
+catalog="$HOME/.local/state/osota/data/app/linux-catalog.json"
+umask 077
+tmp=$(mktemp "$catalog.XXXXXXXX")
+python3 scripts/export-linux-app-catalog.py > "$tmp" && mv -f "$tmp" "$catalog"
+rm -f "$tmp"
+```
+
+Run this with the desktop's `XDG_CURRENT_DESKTOP` set (for example, `Hyprland` on Omarchy). Refresh the snapshot after installing apps, then reload the browser. Entries marked **Catalog only** cannot launch from Osota.
+
 ## Build
 
 Use Go 1.27.4 and Bun 1.3.14. Run these commands from the checkout root.

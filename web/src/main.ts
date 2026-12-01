@@ -12,7 +12,7 @@ import { ariaShortcut, formatShortcut } from "./keyboard-shortcut";
 import { fitBounds, layoutBounds, snapTarget, windowLayouts, type Bounds, type WindowLayout } from "./window-layout";
 
 applyDesktopSettings();
-import { terminalFont, type AppContext, type AppInstance, type AppName, type Command, type CommandMenu, type Shortcut } from "./shared";
+import { request, terminalFont, type AppContext, type AppInstance, type AppName, type Command, type CommandMenu, type Shortcut } from "./shared";
 
 // Sizes from docs/ui-sizing-spacing.md. Terminal's default is replaced by terminalSize().
 const apps = {
@@ -736,7 +736,7 @@ document.addEventListener("keydown", (event) => {
 const launcher = document.querySelector<HTMLDialogElement>("#launcher")!;
 const launcherInput = document.querySelector<HTMLInputElement>("#launcher-input")!;
 const launcherResults = document.querySelector<HTMLUListElement>("#launcher-results")!;
-type LauncherApp = { label: string; icon: () => HTMLElement; open: () => void; isOpen?: () => boolean; hint?: string; disabled?: boolean };
+type LauncherApp = { label: string; icon: () => HTMLElement; open?: () => void; isOpen?: () => boolean; hint?: string };
 const builtInApps: LauncherApp[] = names.map((name) => ({
   label: apps[name].label,
   icon: () => appIcon(name),
@@ -748,6 +748,8 @@ webAppDock.className = "dock-web-apps";
 dock.append(webAppDock);
 let webApps: LauncherApp[] = [];
 const remoteApps = new Map<string, LauncherApp[]>();
+let installedApps: LauncherApp[] = [];
+let loadingCatalog: Promise<void> | undefined;
 let matches: LauncherApp[] = [];
 let selected = 0;
 
@@ -758,7 +760,7 @@ function renderWebApps() {
     open: () => { window.open(url, "_blank", "noopener,noreferrer"); },
   }));
   webAppDock.replaceChildren(...webApps.map((app) => {
-    const shortcut = button(app.label, () => { closeMenus(); app.open(); });
+    const shortcut = button(app.label, () => { closeMenus(); app.open?.(); });
     shortcut.className = "dock-item";
     shortcut.title = app.label;
     shortcut.append(app.icon());
@@ -781,7 +783,12 @@ function renderLauncher() {
     if (label.split(" ").some((word) => word.startsWith(query))) return 1;
     return label.includes(query) ? 2 : -1;
   };
-  matches = [...builtInApps, ...Array.from(remoteApps.values()).flat(), ...webApps].filter((app) => score(app) >= 0).sort((a, b) => score(a) - score(b));
+  const remote = Array.from(remoteApps.values()).flat();
+  const approvedLabels = new Set(remote.map((app) => app.label.toLowerCase()));
+  const catalog = installedApps.filter((app) => !approvedLabels.has(app.label.toLowerCase()));
+  matches = [...builtInApps, ...remote, ...webApps, ...catalog]
+    .filter((app) => score(app) >= 0)
+    .sort((a, b) => Number(!a.open) - Number(!b.open) || score(a) - score(b));
   selected = Math.min(selected, Math.max(0, matches.length - 1));
   launcherResults.replaceChildren(...matches.map((app, i) => {
     const option = document.createElement("li");
@@ -789,7 +796,7 @@ function renderLauncher() {
     option.className = "launcher-option";
     option.setAttribute("role", "option");
     option.setAttribute("aria-selected", String(i === selected));
-    if (app.disabled) option.setAttribute("aria-disabled", "true");
+    if (!app.open) option.setAttribute("aria-disabled", "true");
     const label = document.createElement("span");
     label.className = "launcher-label";
     label.textContent = app.label;
@@ -819,10 +826,14 @@ function openLauncher() {
   renderLauncher();
   launcher.showModal();
   launcherInput.focus();
+  loadingCatalog ??= request<string[] | undefined>("/api/linux-apps").then((labels) => {
+    installedApps = (labels ?? []).map((label) => ({ label, icon: () => remoteAppIcon(label), hint: "Catalog only" }));
+    if (launcher.open) renderLauncher();
+  }).catch(() => { loadingCatalog = undefined; });
 }
 
 function launch(app: LauncherApp) {
-  if (app.disabled) return;
+  if (!app.open) return;
   launcher.close();
   app.open();
 }
@@ -942,8 +953,7 @@ if (["127.0.0.1", "localhost", "[::1]"].includes(location.hostname) && new URLSe
         remoteApps.set(path, apps.map((app) => ({
           label: app.label,
           icon: () => remoteAppIcon(app.label, app.iconPng),
-          open: () => launch?.(app.id),
-          disabled: !launch,
+          open: launch && (() => launch(app.id)),
           hint: launch ? label : "Disconnected",
         })));
         if (launcher.open) renderLauncher();
