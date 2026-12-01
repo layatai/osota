@@ -1,0 +1,25 @@
+--- a/xpra/wayland/server/wlroots.pxd
++++ b/xpra/wayland/server/wlroots.pxd
+@@ -1175,3 +1175,4 @@
+     wlr_xdg_shell *wlr_xdg_shell_create(wl_display *display, int version)
++    void wlr_xdg_toplevel_send_close(wlr_xdg_toplevel *toplevel) nogil
+     uint32_t wlr_xdg_toplevel_set_size(wlr_xdg_toplevel *toplevel, int width, int height) nogil
+     uint32_t wlr_xdg_toplevel_set_activated(wlr_xdg_toplevel *toplevel, bint activated) nogil
+--- a/xpra/wayland/server/surface.pyx
++++ b/xpra/wayland/server/surface.pyx
+@@ -28,3 +28,3 @@
+     wlr_xdg_toplevel_move_event, wlr_xdg_toplevel_resize_event, wlr_xdg_toplevel_show_window_menu_event,
+-    wlr_xdg_toplevel_set_size, wlr_xdg_toplevel_set_activated,
++    wlr_xdg_toplevel_set_size, wlr_xdg_toplevel_set_activated, wlr_xdg_toplevel_send_close,
+     wlr_xdg_toplevel_decoration_v1_set_mode, WLR_XDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE,
+@@ -412,3 +412,10 @@
++    def request_close(self) -> bool:
++        cdef wlr_xdg_toplevel *toplevel = <wlr_xdg_toplevel*><uintptr_t> self.toplevel_ptr
++        if toplevel == NULL:
++            return False
++        wlr_xdg_toplevel_send_close(toplevel)
++        return True
++
+     def resize(self, width: int, height: int) -> None:
+         cdef wlr_xdg_surface *surface = <wlr_xdg_surface*> self.wlr_xdg_surface
+         if surface == NULL:

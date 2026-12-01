@@ -36,6 +36,20 @@ class WaylandPreviewTests(unittest.TestCase):
         desktop.destroy(1)
         self.assertEqual(desktop.execute({"kind": "key", "window": "1", "code": "KeyQ", "phase": "up"}), "stale")
 
+    def test_close_requests_only_reach_live_unblocked_toplevels(self):
+        closed = []
+        native = SimpleNamespace(wid=1, request_close=lambda: closed.append(1) or True)
+        desktop = agent.Desktop.__new__(agent.Desktop)
+        desktop.windows = {"1": {"id": "1"}, "2": {"id": "2", "parentId": "1", "modal": True}}
+        desktop.surfaces = {1: agent.Surface(native, visible=True)}
+        cmd = {"kind": "requestClose", "window": "1"}
+        self.assertEqual(desktop.execute(cmd), "denied")
+        del desktop.windows["2"]
+        self.assertIsNone(desktop.execute(cmd))
+        self.assertEqual(closed, [1])
+        del native.request_close
+        self.assertEqual(desktop.execute(cmd), "unsupported")
+
     def test_allowlist_rejects_relative_executables(self):
         with tempfile.TemporaryDirectory() as directory:
             file = pathlib.Path(directory) / "apps.json"

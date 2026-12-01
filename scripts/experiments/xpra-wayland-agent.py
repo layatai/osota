@@ -252,7 +252,8 @@ class Desktop:
             key = str(wid)
             windows[key] = {"id": key, "title": (item.title or item.app_id or "Wayland window")[:128], "state": "ready",
                             "content": {"width": w, "height": h, "revision": item.revision},
-                            "can": {"input": True, "resize": True, "requestClose": False}}
+                            "can": {"input": True, "resize": True,
+                                    "requestClose": callable(getattr(item.native, "request_close", None))}}
         for key, window in windows.items():
             item = self.surfaces[int(key)]
             if item.parent and str(item.parent) in windows:
@@ -323,6 +324,11 @@ class Desktop:
             return "stale"
         if any(w.get("modal") and w.get("parentId") == target for w in self.windows.values()):
             return "denied"
+        if kind == "requestClose":
+            close = getattr(item.native, "request_close", None)
+            if not callable(close):
+                return "unsupported"
+            return None if close() else "stale"
         if kind == "focus":
             if self.focused != wid:
                 self.release()
