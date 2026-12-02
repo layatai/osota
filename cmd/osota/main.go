@@ -26,6 +26,7 @@ import (
 	"tailscale.com/client/local"
 
 	"osota/internal/browser"
+	"osota/internal/pinative"
 	"osota/internal/remotedesktop"
 	"osota/internal/terminal"
 	"osota/internal/workspace"
@@ -61,8 +62,8 @@ func main() {
 }
 
 type config struct {
-	address, origin, assets, data, socket, owner, cert, key string
-	dev                                                     bool
+	address, origin, assets, data, socket, owner, cert, key, piLibrary string
+	dev                                                                bool
 }
 
 const remoteDesktopPath = "/remote-desktop"
@@ -79,6 +80,7 @@ func serve(ctx context.Context, args []string) error {
 	listen.StringVar(&cfg.owner, "owner", "", "Tailscale owner login")
 	listen.StringVar(&cfg.cert, "cert", "", "TLS certificate file")
 	listen.StringVar(&cfg.key, "key", "", "TLS key file")
+	listen.StringVar(&cfg.piLibrary, "pi-native-library", os.Getenv("OSOTA_PI_NATIVE_LIBRARY"), "optional absolute path to the trusted Pi Native ABI 1 shared library")
 	listen.BoolVar(&cfg.dev, "dev", false, "allow the local loopback preview")
 	remoteDemo := listen.Bool("remote-windows-demo", false, "enable the synthetic remote desktop fixture in the loopback preview")
 	desktopSocket := listen.String("remote-desktop-socket", os.Getenv("OSOTA_REMOTE_DESKTOP_SOCKET"), "optional private Linux Apps agent socket")
@@ -155,6 +157,9 @@ func serve(ctx context.Context, args []string) error {
 			privatePaths = append(privatePaths, filepath.Dir(agent.socket))
 		}
 	}
+	if cfg.piLibrary != "" {
+		privatePaths = append(privatePaths, cfg.piLibrary)
+	}
 	if executable, err := os.Executable(); err == nil {
 		privatePaths = append(privatePaths, executable)
 	}
@@ -192,6 +197,9 @@ func serve(ctx context.Context, args []string) error {
 	}
 	mux := http.NewServeMux()
 	registerAPI(mux, locations, notes, filepath.Join(cfg.data, "app", "linux-catalog.json"), *agentUsageDir, cfg.dev)
+	pi := pinative.New(ctx, cfg.piLibrary)
+	defer pi.Close()
+	pi.Register(mux)
 	relays := browser.NewRelays(addr, origin, tlsConfig, authorise)
 	defer relays.Close()
 	registerBrowser(mux, relays, wt)
