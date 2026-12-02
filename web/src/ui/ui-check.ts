@@ -9,6 +9,7 @@ import {
 } from "./index";
 import { appIcon } from "../icons";
 import * as Glisse from "./glisse";
+import { mount as mountSettings } from "../apps/settings";
 
 const results: Record<string, boolean> = {};
 {
@@ -292,6 +293,23 @@ results.disposeStopsUpdates = detached.textContent === "n=4" && !host.contains(e
   const visible = document.querySelector(".context-menu");
   ordinary.dispose();
   results.menuDisposesGlass = Boolean(visible && !visible.isConnected) && document.querySelectorAll(".glisse-filter").length === originalFilters;
+}
+
+// Settings uses the same pane state for its glass sidebar and the desktop View menu.
+{
+  const settings = mountSettings(host, { openApp() {}, openFile() {} });
+  const root = host.querySelector(".settings-app")!;
+  const appearance = [...root.querySelectorAll<HTMLButtonElement>(".settings-pane")].find(button => button.textContent === "Appearance")!;
+  appearance.click();
+  const title = root.querySelector(".settings-title")!;
+  const split = root.querySelector(".settings-split")!;
+  results.settingsSidebarOpensDetail = title.textContent === "Appearance" && split.hasAttribute("data-show-detail") && appearance.getAttribute("aria-current") === "page";
+  root.querySelector<HTMLButtonElement>(".settings-back")!.click();
+  results.settingsBackToSections = !split.hasAttribute("data-show-detail") && appearance.getAttribute("aria-current") === "page";
+  settings.commands?.[0].items.find(item => item?.label === "Date & Time")?.action();
+  results.settingsMenuOpensDetail = String(title.textContent) === "Date & Time" && split.hasAttribute("data-show-detail");
+  settings.dispose?.();
+  results.settingsDisposesView = !root.isConnected;
 }
 
 (window as unknown as { uiCheck: unknown }).uiCheck = results;

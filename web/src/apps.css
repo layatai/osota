@@ -503,20 +503,95 @@
   .os-note-picker { display: block; }
 }
 
-/* Settings */
-.settings-app .ui-detail { background: var(--paper); }
-.os-surface .settings-group { align-self: stretch; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius-md); background: #fffdf6; }
-.os-surface .settings-group > .ui-section-header { float: none; padding: 0 0 4px; }
-.os-surface .ui-button.settings-pane { width: 100%; min-height: var(--row-height); padding: 2px 8px; border-radius: var(--radius-sm); text-align: start; }
-.os-surface .ui-button.settings-pane[aria-pressed="true"] { color: #fff; background: var(--accent); }
-.settings-pane-icon { opacity: .8; }
-.os-surface .ui-button.settings-swatch { width: 22px; height: 22px; border-radius: 50%; box-shadow: inset 0 0 0 1px #0000001f; }
-.os-surface .ui-button.settings-swatch[aria-pressed="true"] { outline: 2px solid var(--ink); outline-offset: 2px; }
-.os-surface .ui-button.settings-wallpaper { width: 88px; height: 56px; border-radius: var(--radius-sm); box-shadow: inset 0 0 0 1px #0000001f; }
-.os-surface .ui-button.settings-wallpaper[aria-pressed="true"] { outline: 2px solid var(--accent); outline-offset: 2px; }
-.settings-presets { flex-wrap: wrap; }
-.settings-presets .ui-button { white-space: nowrap; }
+/* Settings: the sidebar samples the desktop; the grouped settings stay legible. */
+.app-content[data-app="settings"], .settings-app.os-surface { background: transparent; }
+.settings-app.ui-group { display: block; container: settings / inline-size; }
+.settings-split.ui-group {
+  display: grid;
+  grid-template-columns: clamp(160px, 31%, 198px) minmax(0, 1fr);
+  height: 100%;
+  min-height: 0;
+  gap: var(--space-2);
+  padding: var(--space-2);
+}
+.settings-sidebar.glisse-glass { --glass-alpha: 83%; display: flex; min-height: 0; }
+.settings-sections.ui-scroll { align-items: stretch; width: 100%; padding: var(--space-2); }
+.settings-pane + .settings-pane { margin-block-start: 2px; }
+.os-surface .settings-pane.ui-button {
+  flex: none;
+  min-height: 36px;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  color: var(--ink);
+  text-align: start;
+}
+@media (hover: hover) and (pointer: fine) {
+  .os-surface .settings-pane:hover { background: #fff8; }
+}
+.os-surface .settings-pane:active { background: #fff9; }
+.os-surface .settings-pane[aria-current="page"] {
+  border-color: #fff9;
+  background: color-mix(in srgb, var(--accent) 14%, #fffefa);
+  box-shadow: var(--glass-control-rim);
+  font-weight: 650;
+}
+.settings-pane .settings-pane-icon {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius-sm);
+  color: white;
+  background: var(--settings-icon, #596268);
+  box-shadow: inset 0 1px 1px #fff5;
+}
+.settings-pane-icon[data-pane="appearance"] { --settings-icon: #6d548a; }
+.settings-pane-icon[data-pane="dock"] { --settings-icon: #406759; }
+.settings-pane-icon[data-pane="webapps"] { --settings-icon: #396e78; }
+.settings-pane-icon[data-pane="network"] { --settings-icon: #3e6c9b; }
+.settings-pane-icon[data-pane="datetime"] { --settings-icon: #976246; }
+.settings-pane .settings-pane-chevron, .settings-heading .settings-back { display: none; }
+.settings-detail.ui-vstack { align-items: stretch; min-height: 0; border-radius: var(--radius-xl); background: var(--paper); }
+.settings-heading { flex: none; min-height: 56px; padding: var(--space-2) var(--space-4); }
+.settings-title { overflow-wrap: anywhere; }
+.settings-scroll.ui-scroll { flex: 1; padding: 0 var(--space-4) var(--space-4); }
+.settings-scroll > * { flex: none; }
+.settings-group.ui-section { align-self: stretch; }
+.settings-group > .ui-section-header { margin-inline-start: var(--space-2); font-size: var(--text-sm); }
+.settings-rows.ui-vstack {
+  align-items: stretch;
+  padding-inline: var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: #fffdf8;
+  box-shadow: inset 0 1px 0 #fff;
+}
+.settings-row { min-width: 0; padding-block: var(--space-2); overflow-wrap: anywhere; }
+.settings-row:not(:has(> :not([hidden], .ui-for-each:empty))) { display: none; }
+.settings-row:has(> :not([hidden], .ui-for-each:empty)) ~ .settings-row { border-block-start: 1px solid var(--line); }
+.settings-row > .ui-for-each > * + * { padding-block-start: var(--space-2); }
+.settings-colors { flex-wrap: wrap; }
+.settings-colors .ui-color { margin-inline-start: auto; }
+.os-surface .settings-swatch.ui-button { flex: none; width: 22px; height: 22px; min-height: 0; border-radius: 50%; box-shadow: inset 0 0 0 1px #0002; }
+.settings-wallpapers.ui-group { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-2); }
+.os-surface .settings-wallpaper.ui-button { width: 100%; min-height: 0; aspect-ratio: 16 / 10; border-radius: var(--radius-md); box-shadow: inset 0 0 0 1px #0002; }
+.os-surface :is(.settings-swatch, .settings-wallpaper)[aria-pressed="true"] { outline: 2px solid var(--ink); outline-offset: 2px; }
+.settings-presets, .settings-clock { flex-wrap: wrap; }
+.settings-clock input { min-width: min(140px, 100%); }
+.settings-presets .ui-button, .settings-keys { white-space: nowrap; }
 .network-detail { white-space: pre-wrap; overflow-wrap: anywhere; }
+@container settings (max-width: 430px) {
+  .settings-split.ui-group { grid-template-columns: minmax(0, 1fr); }
+  .settings-split:not([data-show-detail]) .settings-detail, .settings-split[data-show-detail] .settings-sidebar { display: none; }
+  .settings-heading .settings-back.glisse-button { display: inline-grid; place-items: center; flex: none; width: 40px; padding-inline: 0; }
+  .os-surface .settings-pane.ui-button { min-height: 44px; }
+  .settings-pane .settings-pane-chevron { display: inline-grid; color: var(--muted); }
+  .settings-heading, .settings-scroll.ui-scroll { padding-inline: var(--space-3); }
+}
+@media (forced-colors: active) {
+  .os-surface .settings-pane[aria-current="page"] { border-color: Highlight; }
+}
 .app-tabs { height: 100%; }
 .app-tabs .ui-tab-strip { flex: 0 0 var(--window-header); padding-inline-end: var(--space-1); border-bottom: 1px solid var(--line); background: var(--glass-bar); }
 .app-content[data-app="terminal"] .app-tabs .ui-tab-strip { border-color: #ffffff28; background: linear-gradient(#263632, #1b2624); }

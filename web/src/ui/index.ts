@@ -619,6 +619,9 @@ const symbols: Record<string, string> = {
   "exclamationmark.triangle": "M8 2.5 14 13H2zM8 6.5v3M8 11.2v.01",
   "square.on.square": "M5 5h8v8H5zM3 11V3h8",
   gear: "M8 5.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5zM8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4",
+  network: "M8 2a6 6 0 1 1 0 12A6 6 0 0 1 8 2zM2 8h12M8 2c-3.6 3.3-3.6 8.7 0 12 3.6-3.3 3.6-8.7 0-12z",
+  clock: "M8 2a6 6 0 1 1 0 12A6 6 0 0 1 8 2zM8 4.5V8l2.5 1.5",
+  keyboard: "M2.5 4.5h11v7h-11zM5 7h.1M8 7h.1M11 7h.1M5.5 9.5h5",
 };
 export function Image(options: { systemName: Value<string> }): View {
   return new View(() => {
