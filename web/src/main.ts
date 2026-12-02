@@ -4,6 +4,8 @@ import { bindContextMenu, type MenuItem } from "./context-menu";
 import "./style.css";
 import "./apps.css";
 import "./ui/ui.css";
+import "./ui/glisse/glisse.css";
+import { attachRefraction } from "./ui/glisse/refraction";
 import { appIcon, remoteAppIcon } from "./icons";
 import { modalStack } from "./window-modal";
 import { formatPattern, loadSettings } from "./calendar/format";
@@ -23,6 +25,7 @@ const apps = {
   notes: { label: "Notes", width: 680, height: 440, minWidth: 360, minHeight: 240, load: () => import("./apps/notes") },
   calculator: { label: "Calculator", width: 240, height: 360, minWidth: 220, minHeight: 340, load: () => import("./apps/calculator") },
   settings: { label: "Settings", width: 680, height: 480, minWidth: 480, minHeight: 340, load: () => import("./apps/settings") },
+  components: { label: "Components", width: 710, height: 550, minWidth: 360, minHeight: 300, load: () => import("./apps/components") },
 };
 const GAP = 8; // --desk-gap
 const CASCADE = 24;
@@ -56,6 +59,7 @@ const windows = new Map<string, DesktopWindow>();
 let remoteWindowSerial = 0;
 const names = Object.keys(apps) as AppName[];
 const dock = document.querySelector<HTMLElement>("#dock")!;
+attachRefraction(dock);
 const space = document.querySelector<HTMLElement>("#windows")!;
 const snapPreview = document.createElement("div");
 snapPreview.className = "window-snap-preview";
@@ -699,6 +703,8 @@ function windowActions(win: DesktopWindow): MenuItem[] {
 }
 
 for (const name of names) {
+  // The gallery is discoverable in Apps without taking up Dock space.
+  if (name === "components") continue;
   const label = apps[name].label;
   const shortcut = button(label, () => { closeMenus(); void openApp(name); });
   shortcut.className = "dock-item";

@@ -8,6 +8,7 @@ import {
   Text, TextEditor, TextField, Toggle, ToolbarItem, ToolbarItemGroup, VStack, type Tab,
 } from "./index";
 import { appIcon } from "../icons";
+import * as Glisse from "./glisse";
 
 const results: Record<string, boolean> = {};
 {
@@ -241,6 +242,46 @@ results.disposeStopsUpdates = detached.textContent === "n=4" && !host.contains(e
   }
   results.unusedComponentsRender = failed.length === 0;
   if (failed.length) console.warn("render smoke failed:", failed);
+}
+
+// Glisse shares the SDK's bindings and cleans up top-layer elements with their owner.
+{
+  const choice = state("one");
+  const open = state(false);
+  const text = state("");
+  const items = [{ value: "one", label: "One" }, { value: "two", label: "Two" }];
+  let picked = false;
+  const originalFilters = document.querySelectorAll(".glisse-filter").length;
+  const { element, dispose } = mount(host, VStack(
+    Glisse.Glass(Text("Sample")),
+    Glisse.Select("Choose", choice.binding, items),
+    Glisse.SegmentedControl("Segments", items, choice.binding),
+    Glisse.Combobox("City", text.binding, ["Lisbon", "Tokyo"]),
+    Glisse.Menu("Sample actions", () => [{ label: "Archive", action: () => { picked = true; } }]),
+    Glisse.Modal("Edit", open.binding, Glisse.Modal.Body(
+      Glisse.Menu("Edit actions", () => [{ label: "Save", action: () => { open.value = false; } }]),
+    )),
+  ));
+  const picker = element.querySelector("select")!;
+  picker.value = "two";
+  picker.dispatchEvent(new Event("change"));
+  const segments = element.querySelectorAll<HTMLInputElement>('input[type="radio"]');
+  const combo = element.querySelector<HTMLInputElement>("input[list]")!;
+  text.value = "Tokyo";
+  results.glisseBindings = segments[1].checked && choice.value === "two" && combo.value === "Tokyo" && combo.list?.options.length === 2;
+
+  const trigger = element.querySelector<HTMLButtonElement>("[aria-haspopup=menu]")!;
+  trigger.click();
+  document.querySelector<HTMLButtonElement>(".glisse-menu button")!.click();
+  results.glisseMenuFocus = picked && document.activeElement === trigger && trigger.getAttribute("aria-expanded") === "false";
+  open.value = true;
+  const modal = element.querySelector("dialog")!;
+  modal.querySelector("button")!.click();
+  modal.querySelector<HTMLButtonElement>(".glisse-menu button")!.click();
+  results.glisseMenuInsideModal = !modal.open && !open.value;
+  trigger.click();
+  dispose();
+  results.glisseDisposesOverlays = !document.querySelector(".glisse-menu") && document.querySelectorAll(".glisse-filter").length === originalFilters;
 }
 
 (window as unknown as { uiCheck: unknown }).uiCheck = results;

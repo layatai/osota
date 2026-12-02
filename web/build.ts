@@ -18,3 +18,4 @@ if (!build.success) {
 }
 
 await cp("public", "dist", { recursive: true });
+await cp("src/ui/glisse/LICENSE-GLISSE", "dist/LICENSE-GLISSE.txt");

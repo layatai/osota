@@ -119,6 +119,27 @@ The ported Calculator in `web/src/apps/calculator.ts` is the full working exampl
 
 `Image(systemName:)` draws Osota's own 16 px icons under SF Symbol names, with no Apple assets. Unknown names render empty. Three modifiers are Osota extensions with no SwiftUI equivalent: `.readOnly`, `.attribute` and `.className`. The last two exist for migration styling.
 
+## Glisse components (web extension)
+
+Import from `web/src/ui/glisse` for the opt-in Liquid Glass variants. They return ordinary `View`s and accept Osota `Binding`s. The **Components** app in the Apps launcher demonstrates all 23 families. Existing apps keep their own styles.
+
+| Group | Views |
+|---|---|
+| Surfaces and actions | `Glass`, `Button`, `Menu`, `ContextMenu` |
+| Controls | `Switch`, `Checkbox`, `SegmentedControl`, `RadioGroup`, `Select`, `Combobox`, `Slider`, `Stepper`, `Input`, `SearchField` |
+| Layout | `TabBar`, `Sidebar`, `Toolbar`, `ScrollArea` |
+| Presentation and feedback | `Dialog`, `Modal`, `Sheet`, `Progress`, `Spinner` |
+
+`Glass` and the Dock use the rounded-bezel refraction adapted from [Glisse](https://github.com/0kzh/glisse/tree/91ea5e93786588b57c952ba28add1a4192caecc0) (MIT). Chromium uses an SVG backdrop displacement map; other engines use CSS frost. No React or new packages. The port uses native radio, select, datalist and dialog behavior, not Glisse's React props, WebGL renderer, or spring animations. The native combobox accepts free text alongside suggestions.
+
+```ts
+import { Text, state } from "../ui";
+import { Glass, SearchField } from "../ui/glisse";
+
+const query = state("");
+const filter = Glass(SearchField("Search documents", query.binding).padding(8), { variant: "clear" });
+```
+
 ## Tabs
 
 `TabView` accepts a static list or a function returning the current tabs, plus an optional selection binding. It links each tab to its panel and supports arrow keys, Home, and End. Osota’s optional `close` action and toolbar accessory add window-style tabs; Files, Terminal, and Browser use `mountAppTabs` to manage each panel’s app lifecycle. Switching only hides panels, so an iframe or shell is not rebuilt.

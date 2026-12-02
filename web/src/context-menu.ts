@@ -15,6 +15,7 @@ export function showContextMenu(
   label: string,
   items: MenuItem[],
   point?: { x: number; y: number },
+  options?: { align?: "start" | "end"; decorate?(menu: HTMLElement): () => void },
 ) {
   if (!items.some(Boolean)) return;
   dismiss?.();
@@ -23,10 +24,13 @@ export function showContextMenu(
   menu.setAttribute("aria-label", label);
   menu.tabIndex = -1;
   const listeners = new AbortController();
+  let cleanup: (() => void) | undefined;
   const menuButton = owner.getAttribute("aria-haspopup") === "menu";
   if (menuButton) owner.setAttribute("aria-expanded", "true");
   const close = (restoreFocus = false) => {
+    if (listeners.signal.aborted) return;
     listeners.abort();
+    cleanup?.();
     if (menuButton) owner.setAttribute("aria-expanded", "false");
     menu.remove();
     if (dismiss === close) dismiss = undefined;
@@ -55,12 +59,17 @@ export function showContextMenu(
     });
     menu.append(command);
   }
-  document.body.append(menu);
+  (options?.decorate ? owner.closest("dialog[open]") ?? document.body : document.body).append(menu);
+  if (options?.decorate && typeof menu.showPopover === "function") {
+    menu.popover = "manual";
+    menu.showPopover();
+  }
+  cleanup = options?.decorate?.(menu);
 
   const anchor = owner.getBoundingClientRect();
   const size = menu.getBoundingClientRect();
-  const x = point?.x ?? anchor.left;
-  const y = point?.y ?? anchor.bottom;
+  const x = point?.x ?? (options?.align === "end" ? anchor.right - size.width : anchor.left);
+  const y = point?.y ?? (options && anchor.bottom + size.height > window.innerHeight ? anchor.top - size.height : anchor.bottom);
   menu.style.left = `${Math.max(4, Math.min(x, window.innerWidth - size.width - 4))}px`;
   menu.style.top = `${Math.max(4, Math.min(y, window.innerHeight - size.height - 4))}px`;
   (buttons.find(button => button.getAttribute("aria-checked") === "true") ?? buttons[0] ?? menu).focus({ preventScroll: true });
@@ -92,20 +101,28 @@ export function showContextMenu(
     event.preventDefault();
     event.stopPropagation();
   });
-  document.addEventListener("pointerdown", (event) => {
-    if (event.target instanceof Node && !menu.contains(event.target)) close();
-  }, { capture: true, signal: listeners.signal });
-  document.addEventListener("focusin", (event) => {
-    if (event.target instanceof Node && !menu.contains(event.target)) close();
-  }, { signal: listeners.signal });
+  const outside = (event: Event) => {
+    if (!(event.target instanceof Node) || menu.contains(event.target)) return;
+    if (options && menuButton && owner.contains(event.target)) return;
+    close();
+  };
+  document.addEventListener("pointerdown", outside, { capture: true, signal: listeners.signal });
+  document.addEventListener("focusin", outside, { signal: listeners.signal });
   window.addEventListener("resize", () => close(true), { signal: listeners.signal });
+  if (options) document.addEventListener("scroll", (event) => {
+    if (event.target !== menu) close();
+  }, { capture: true, signal: listeners.signal });
+  return close;
 }
 
 export function bindContextMenu(
   target: HTMLElement,
   label: string,
   itemsFor: (element: Element) => MenuItem[],
+  options?: Parameters<typeof showContextMenu>[4],
 ) {
+  const listeners = new AbortController();
+  let close: ReturnType<typeof showContextMenu>;
   const open = (event: MouseEvent | KeyboardEvent) => {
     if (event.defaultPrevented || !(event.target instanceof Element)) return;
     const items = itemsFor(event.target);
@@ -116,10 +133,11 @@ export function bindContextMenu(
     const point = event instanceof MouseEvent && (event.clientX || event.clientY)
       ? { x: event.clientX, y: event.clientY }
       : undefined;
-    showContextMenu(focusTarget, label, items, point);
+    close = showContextMenu(focusTarget, label, items, point, options);
   };
-  target.addEventListener("contextmenu", open);
+  target.addEventListener("contextmenu", open, { signal: listeners.signal });
   target.addEventListener("keydown", (event) => {
     if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) open(event);
-  });
+  }, { signal: listeners.signal });
+  return () => { listeners.abort(); close?.(); };
 }
