@@ -146,12 +146,16 @@ results.disposeStopsUpdates = detached.textContent === "n=4" && !host.contains(e
   const dialog = el.querySelector("dialog") as HTMLDialogElement;
   results.sheetOpens = dialog.open;
   const closed = new Promise<void>((resolve) => dialog.addEventListener("close", () => resolve(), { once: true }));
+  await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+  const filter = dialog.style.getPropertyValue("--glisse-refraction");
+  results.sheetUsesGlass = !/Chrom(?:e|ium)\//.test(navigator.userAgent) || !CSS.supports("backdrop-filter", 'url("#glass")') || Boolean(filter);
   dialog.close();
   await closed;
   results.sheetCloseUpdatesBinding = !presented.binding.get();
   const menu = CommandMenu("File", Button("Save", () => {}).keyboardShortcut("s").disabled(() => level.value > 1), Divider());
   results.commandMenuReadsButtons = menu.items[0]?.label === "Save" && menu.items[0]?.shortcut?.key === "s" && menu.items[0]?.disabled?.() === true && menu.items[1] === null;
   done();
+  results.sheetDisposesGlass = !dialog.style.getPropertyValue("--glisse-refraction");
 }
 
 {
@@ -259,7 +263,7 @@ results.disposeStopsUpdates = detached.textContent === "n=4" && !host.contains(e
     Glisse.Combobox("City", text.binding, ["Lisbon", "Tokyo"]),
     Glisse.Menu("Sample actions", () => [{ label: "Archive", action: () => { picked = true; } }]),
     Glisse.Modal("Edit", open.binding, Glisse.Modal.Body(
-      Glisse.Menu("Edit actions", () => [{ label: "Save", action: () => { open.value = false; } }]),
+      Menu("Edit actions", () => [{ label: "Save", action: () => { open.value = false; } }]),
     )),
   ));
   const picker = element.querySelector("select")!;
@@ -272,16 +276,22 @@ results.disposeStopsUpdates = detached.textContent === "n=4" && !host.contains(e
 
   const trigger = element.querySelector<HTMLButtonElement>("[aria-haspopup=menu]")!;
   trigger.click();
-  document.querySelector<HTMLButtonElement>(".glisse-menu button")!.click();
+  document.querySelector<HTMLButtonElement>(".context-menu button")!.click();
   results.glisseMenuFocus = picked && document.activeElement === trigger && trigger.getAttribute("aria-expanded") === "false";
   open.value = true;
   const modal = element.querySelector("dialog")!;
   modal.querySelector("button")!.click();
-  modal.querySelector<HTMLButtonElement>(".glisse-menu button")!.click();
+  modal.querySelector<HTMLButtonElement>(".context-menu button")!.click();
   results.glisseMenuInsideModal = !modal.open && !open.value;
   trigger.click();
   dispose();
-  results.glisseDisposesOverlays = !document.querySelector(".glisse-menu") && document.querySelectorAll(".glisse-filter").length === originalFilters;
+  results.glisseDisposesOverlays = !document.querySelector(".context-menu") && document.querySelectorAll(".glisse-filter").length === originalFilters;
+  const ordinary = mount(host, Menu("Ordinary menu", () => [{ label: "Cut", action: () => {} }]));
+  ordinary.element.click();
+  await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+  const visible = document.querySelector(".context-menu");
+  ordinary.dispose();
+  results.menuDisposesGlass = Boolean(visible && !visible.isConnected) && document.querySelectorAll(".glisse-filter").length === originalFilters;
 }
 
 (window as unknown as { uiCheck: unknown }).uiCheck = results;

@@ -8,6 +8,7 @@ import {
 import {
   addDays, addMonths, dayKey, formatPattern, isoWeek, loadSettings, monthGrid, parseDay, saveSettings, type CalendarSettings,
 } from './format'
+import { attachRefraction } from '../ui/glisse/refraction'
 import './calendar.css'
 
 export type CalendarEvent = { id: string; title: string; date: string; allDay: boolean; start: string; end: string; location: string }
@@ -292,6 +293,7 @@ function show(anchor: HTMLElement) {
   root.setAttribute('aria-label', 'Calendar')
   document.body.append(root)
   const mounted = mount(root, view)
+  const disposeGlass = attachRefraction(root)
   const rect = anchor.getBoundingClientRect()
   root.style.top = `${Math.round(rect.bottom + 6)}px`
   root.style.right = `${Math.max(8, Math.round(window.innerWidth - rect.right))}px`
@@ -309,6 +311,7 @@ function show(anchor: HTMLElement) {
     window.removeEventListener('osota-calendar-settings', syncSettings)
     document.removeEventListener('pointerdown', outside, true)
     window.clearInterval(midnight)
+    disposeGlass()
     mounted.dispose()
     root.remove()
     anchor.setAttribute('aria-expanded', 'false')

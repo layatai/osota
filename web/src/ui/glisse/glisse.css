@@ -1,30 +1,66 @@
-/* Opt-in Glisse surfaces. Regular controls keep the desktop's light palette. */
+/* One material for the desktop chrome. App content and the controls' text stay sharp. */
+:root {
+  --glass-control: linear-gradient(#fff, #fffdf67a);
+  --glass-field: linear-gradient(#eef0e780, #fffefa);
+  --glass-control-rim: inset 0 1px 0 #fffb, 0 1px 2px #243d291a;
+  --glass-sidebar: linear-gradient(135deg, #fffdf6, #eeede3);
+  --glass-bar: linear-gradient(#fffdf6, #f0f1e7);
+}
 .glisse-filter { position: absolute; inset: 0 auto auto 0; width: 0; height: 0; pointer-events: none; }
+:is(.menubar, .dock, .window-header, .launcher, .menu-panel, .calendar-popover, .os-dialog, .glisse-glass) {
+  /* A panel inside the menu bar must not inherit its SVG filter. */
+  --glisse-refraction: initial;
+  --glisse-tint: initial;
+  --glass-base: #f9f8f0;
+  --glass-alpha: 87%;
+  --glass-blur: 14px;
+  --glass-rim: inset 0 1px 0 #fffb, inset 0 -1px 0 #fff6;
+}
+:is(.dock, .window-header, .launcher, .menu-panel, .calendar-popover, .os-dialog, .glisse-glass), .menubar::before {
+  background: var(--glass-base);
+  background: var(--glass-opaque, color-mix(in srgb, var(--glisse-tint, var(--glass-base)) var(--glass-alpha), transparent));
+  box-shadow: var(--glass-rim), var(--glass-shadow, 0 0 transparent);
+  -webkit-backdrop-filter: var(--glass-filter, blur(var(--glass-blur)) saturate(1.35));
+  backdrop-filter: var(--glass-filter, var(--glisse-refraction, blur(var(--glass-blur))) saturate(1.35));
+}
+/* Keep the bar's filter on its paint layer so its menus can sample the desktop. */
+.menubar::before { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; }
+:is(.menubar, .dock) { --glass-rim: inset 0 1px 0 #fff4, inset 0 -1px 0 #fff2; }
+.menubar { --glass-base: #1d262b; --glass-alpha: 74%; }
+.dock { --glass-base: #28382f; --glass-alpha: 76%; --glass-shadow: 0 10px 28px #0d1d19a3; }
+.window-header { --glass-base: var(--window-head); --glass-alpha: 76%; border-radius: var(--radius-lg) var(--radius-lg) 0 0; }
+[data-app="terminal"] .window-header { --glass-alpha: 85%; --glass-rim: inset 0 1px 0 #fff4; }
+.launcher { --glass-alpha: 82%; --glass-shadow: 0 24px 60px #09171180, 0 2px 8px #101a1659; }
+.menu-panel { --glass-shadow: 0 12px 28px #18231d37; }
+.calendar-popover.os-surface { --glass-shadow: 0 18px 44px #0917116b, 0 2px 8px #101a1659; }
+.os-dialog { --glass-shadow: 0 16px 50px #10251d4a; }
 .glisse-glass {
-  --glisse-tint: #fbfdf0af;
+  --glass-base: #fbfdf0;
+  --glass-alpha: 69%;
+  --glass-shadow: 0 6px 18px #152b2224;
   border: 1px solid #ffffff9c;
   border-radius: var(--radius-xl);
   color: var(--ink);
-  background: var(--glisse-tint);
-  box-shadow: inset 1px 1px 1px #fff9, inset -1px -1px 1px #fff5, 0 6px 18px #152b2224;
-  -webkit-backdrop-filter: blur(12px) saturate(1.45);
-  backdrop-filter: var(--glisse-refraction, blur(12px)) saturate(1.45);
 }
-.glisse-glass[data-glisse-variant="clear"] { --glisse-tint: #faffee42; }
+.glisse-glass[data-glisse-variant="clear"] { --glass-alpha: 26%; }
+[data-reduce-transparency] { --glass-filter: none; }
+[data-reduce-transparency] :is(.menubar, .dock, .window-header, .launcher, .menu-panel, .calendar-popover, .os-dialog, .glisse-glass) { --glass-opaque: var(--glass-base); }
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+  :root { --glass-filter: none; }
+  :is(.menubar, .dock, .window-header, .launcher, .menu-panel, .calendar-popover, .os-dialog, .glisse-glass) { --glass-opaque: var(--glass-base); }
+}
 .glisse-button.ui-button {
   min-height: 32px;
   padding: 4px 12px;
   border-radius: 999px;
   border-color: #53705e2b;
-  background: #ffffffe0;
-  box-shadow: inset 0 1px 1px #fff, 0 1px 3px #243d2922;
+  background: var(--glass-control);
+  box-shadow: var(--glass-control-rim);
 }
 .glisse-button.ui-button--automatic:active:enabled { background: #dce8db; }
 .glisse-button--filled.ui-button { border-color: var(--accent); color: #fff; background: var(--accent); box-shadow: none; }
 .glisse-button--filled.ui-button:hover:enabled { color: #fff; background: var(--accent); filter: brightness(1.1); }
 .glisse-button--plain.ui-button { border-color: transparent; background: transparent; box-shadow: none; }
-.glisse-menu[popover] { position: fixed; inset: auto; margin: 0; }
-.glisse-menu.context-menu { --glisse-tint: #fbfdf0ed; max-height: calc(100dvh - 8px); overflow: auto; }
 .glisse-context.ui-group { display: block; border: 1px dashed var(--line); border-radius: var(--radius-md); padding: var(--space-2); }
 
 .glisse-field:is(.ui-text-field, .ui-picker) {
@@ -32,34 +68,11 @@
   min-height: 32px;
   padding-inline: 12px;
   border-radius: 999px;
-  background: #fffdf6d9;
-  box-shadow: inset 0 1px 2px #243d290d;
+  background: var(--glass-field);
 }
 .glisse-switch, .glisse-checkbox, .glisse-radio label { min-height: 30px; }
 .glisse-checkbox.ui-toggle { flex-direction: row-reverse; justify-content: flex-end; }
 .glisse-checkbox input, .glisse-choices input { accent-color: var(--accent); }
-.glisse-switch .ui-toggle-switch {
-  appearance: none;
-  width: 34px;
-  height: 20px;
-  border: 1px solid #253a3c2a;
-  border-radius: 999px;
-  background: #cfd8cf;
-  cursor: pointer;
-}
-.glisse-switch input::after {
-  content: "";
-  display: block;
-  width: 14px;
-  height: 14px;
-  margin: 2px;
-  border-radius: 50%;
-  background: white;
-  box-shadow: 0 1px 2px #182b2350;
-}
-.glisse-switch input:checked { background: var(--accent); }
-.glisse-switch input:checked::after { margin-inline-start: auto; }
-.glisse-switch input:disabled { opacity: .5; }
 .glisse-choices { min-width: 0; margin: 0; padding: 0; border: 0; }
 .glisse-radio label { display: flex; align-items: center; gap: var(--space-2); }
 .glisse-segments {
@@ -120,7 +133,7 @@
 .glisse-sidebar-sub { padding-inline-start: var(--space-3); }
 
 .glisse-overlay {
-  --glisse-tint: #fbfdf0e8;
+  --glass-alpha: 90%;
   width: min(440px, calc(100% - 24px));
   max-height: calc(100dvh - 24px);
   padding: var(--space-4);
@@ -186,8 +199,5 @@
 }
 @media (prefers-reduced-motion: reduce) { .glisse-spinner { animation: none; } }
 @media (forced-colors: active) {
-  .glisse-glass, .dock { backdrop-filter: none; -webkit-backdrop-filter: none; }
-  .glisse-switch .ui-toggle-switch { appearance: auto; }
-  .glisse-switch input::after { content: none; }
   .glisse-segments :checked + span, .glisse-tabs .ui-tab[aria-selected="true"] { outline: 1px solid Highlight; }
 }

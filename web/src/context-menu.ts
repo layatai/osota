@@ -1,4 +1,5 @@
 import { element } from "./shared";
+import { attachRefraction } from "./ui/glisse/refraction";
 
 export type MenuItem = {
   label: string;
@@ -15,7 +16,7 @@ export function showContextMenu(
   label: string,
   items: MenuItem[],
   point?: { x: number; y: number },
-  options?: { align?: "start" | "end"; decorate?(menu: HTMLElement): () => void },
+  options?: { align?: "start" | "end"; topLayer?: boolean },
 ) {
   if (!items.some(Boolean)) return;
   dismiss?.();
@@ -24,13 +25,13 @@ export function showContextMenu(
   menu.setAttribute("aria-label", label);
   menu.tabIndex = -1;
   const listeners = new AbortController();
-  let cleanup: (() => void) | undefined;
+  const disposeGlass = attachRefraction(menu);
   const menuButton = owner.getAttribute("aria-haspopup") === "menu";
   if (menuButton) owner.setAttribute("aria-expanded", "true");
   const close = (restoreFocus = false) => {
     if (listeners.signal.aborted) return;
     listeners.abort();
-    cleanup?.();
+    disposeGlass();
     if (menuButton) owner.setAttribute("aria-expanded", "false");
     menu.remove();
     if (dismiss === close) dismiss = undefined;
@@ -59,12 +60,12 @@ export function showContextMenu(
     });
     menu.append(command);
   }
-  (options?.decorate ? owner.closest("dialog[open]") ?? document.body : document.body).append(menu);
-  if (options?.decorate && typeof menu.showPopover === "function") {
+  const modal = owner.closest("dialog[open]");
+  (modal ?? document.body).append(menu);
+  if ((options?.topLayer || modal) && typeof menu.showPopover === "function") {
     menu.popover = "manual";
     menu.showPopover();
   }
-  cleanup = options?.decorate?.(menu);
 
   const anchor = owner.getBoundingClientRect();
   const size = menu.getBoundingClientRect();

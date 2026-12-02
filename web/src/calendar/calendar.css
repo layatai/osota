@@ -1,7 +1,6 @@
 .calendar-popover {
   position: fixed; z-index: 900; width: 264px; max-height: calc(100dvh - 40px); overflow: auto;
-  border: 1px solid #e0e0d0; border-radius: var(--radius-lg); background: #f9f8f0f2;
-  box-shadow: 0 18px 44px #0917116b, 0 2px 8px #101a1659; backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
+  border: 1px solid #e0e0d0; border-radius: var(--radius-lg);
 }
 .calendar-row > *, .calendar-row > .ui-for-each > * { flex: 1 1 0; min-width: 0; text-align: center; }
 .calendar-popover.os-surface { height: auto; }

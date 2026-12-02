@@ -67,7 +67,6 @@ export function attachRefraction(surface: HTMLElement): () => void {
   filter.append(map, displacement);
   defs.append(filter);
   root.append(defs);
-  document.body.append(root);
 
   let shape = "";
   let pending: ReturnType<typeof setTimeout> | undefined;
@@ -83,6 +82,7 @@ export function attachRefraction(surface: HTMLElement): () => void {
       return;
     }
     const fit = () => {
+      if (!root.isConnected) document.body.append(root);
       shape = key;
       const { columns, rows, pixels, strength } = bezelMap(width, height, radius);
       canvas.width = columns;

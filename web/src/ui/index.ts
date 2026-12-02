@@ -5,6 +5,7 @@
 import { bindContextMenu, showContextMenu, type MenuItem } from "../context-menu";
 import { describeShortcut, formatShortcut } from "../keyboard-shortcut";
 import type { Command, CommandMenu as Menu, Shortcut } from "../shared";
+import { attachRefraction } from "./glisse/refraction";
 
 // ---- State (SwiftUI @State / Binding) ----------------------------------------------------
 
@@ -250,7 +251,11 @@ export class View {
   }
   /** Right-click / Shift+F10 menu. `clicked` is the element under the pointer, for per-row menus. */
   contextMenu(items: (clicked: Element) => MenuItem[], label = "Context menu"): this {
-    return this.modifier((e) => { bindContextMenu(e, label, (clicked) => items(clicked)); return e; });
+    return this.modifier((e) => {
+      const dispose = bindContextMenu(e, label, items);
+      scope?.push(dispose);
+      return e;
+    });
   }
   /** Osota extension for migration styling: a reactive attribute (null removes it). */
   attribute(name: string, value: Value<string | null>): this {
@@ -340,6 +345,7 @@ export class View {
   sheet(isPresented: Binding<boolean>, content: () => View, options: { interactiveDismissDisabled?: Value<boolean> } = {}): this {
     return this.modifier((e) => {
       const dialog = el("dialog", "os-dialog ui-sheet");
+      const disposeGlass = attachRefraction(dialog);
       const [body, dispose] = scoped(() => content().render());
       dialog.append(body);
       let blockDismiss = false;
@@ -354,7 +360,7 @@ export class View {
       });
       // A sheet requested before the view was attached opens on the next frame.
       queueMicrotask(() => { if (isPresented.get() && !dialog.open && e.isConnected) dialog.showModal(); });
-      scope?.push(() => { dispose(); if (dialog.open) dialog.close(); });
+      scope?.push(() => { disposeGlass(); dispose(); if (dialog.open) dialog.close(); });
       e.append(dialog);
       return e;
     });
@@ -733,7 +739,11 @@ export function Menu(label: Value<string> | View, items: () => MenuItem[]): View
     node.setAttribute("aria-expanded", "false");
     if (label instanceof View) node.append(label.render());
     else bind(label, (t) => { node.textContent = t; });
-    node.addEventListener("click", () => showContextMenu(node, node.getAttribute("aria-label") ?? node.textContent ?? "Menu", items()));
+    let close: ReturnType<typeof showContextMenu>;
+    node.addEventListener("click", () => {
+      close = showContextMenu(node, node.getAttribute("aria-label") ?? node.textContent ?? "Menu", items());
+    });
+    scope?.push(() => close?.());
     return node;
   });
 }

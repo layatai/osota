@@ -121,7 +121,9 @@ The ported Calculator in `web/src/apps/calculator.ts` is the full working exampl
 
 ## Glisse components (web extension)
 
-Import from `web/src/ui/glisse` for the opt-in Liquid Glass variants. They return ordinary `View`s and accept Osota `Binding`s. The **Components** app in the Apps launcher demonstrates all 23 families. Existing apps keep their own styles.
+Liquid Glass is the default material for Osota’s menu bar, Dock, window headers, menus, launcher, calendar, and dialogs. Shared controls and sidebars use the same highlights without running a filter on each control. Documents, browser pages, and Terminal content stay opaque. **Settings → Appearance → Reduce transparency** switches to solid chrome; the system’s reduced-transparency preference is also honored when available.
+
+Import from `web/src/ui/glisse` for the extra controls and surfaces. They return ordinary `View`s and accept Osota `Binding`s. The **Components** app in the Apps launcher demonstrates all 23 families.
 
 | Group | Views |
 |---|---|
@@ -130,7 +132,7 @@ Import from `web/src/ui/glisse` for the opt-in Liquid Glass variants. They retur
 | Layout | `TabBar`, `Sidebar`, `Toolbar`, `ScrollArea` |
 | Presentation and feedback | `Dialog`, `Modal`, `Sheet`, `Progress`, `Spinner` |
 
-`Glass` and the Dock use the rounded-bezel refraction adapted from [Glisse](https://github.com/0kzh/glisse/tree/91ea5e93786588b57c952ba28add1a4192caecc0) (MIT). Chromium uses an SVG backdrop displacement map; other engines use CSS frost. No React or new packages. The port uses native radio, select, datalist and dialog behavior, not Glisse's React props, WebGL renderer, or spring animations. The native combobox accepts free text alongside suggestions.
+Desktop surfaces and `Glass` use the rounded-bezel refraction adapted from [Glisse](https://github.com/0kzh/glisse/tree/91ea5e93786588b57c952ba28add1a4192caecc0) (MIT). Chromium uses an SVG backdrop displacement map; other engines use CSS frost. No React or new packages. The port uses native radio, select, datalist and dialog behavior, not Glisse's React props, WebGL renderer, or spring animations. The native combobox accepts free text alongside suggestions.
 
 ```ts
 import { Text, state } from "../ui";

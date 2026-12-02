@@ -42,6 +42,7 @@ type DesktopWindow = {
   host: HTMLElement;
   header: HTMLElement;
   resize: HTMLButtonElement;
+  disposeChrome(): void;
   toolbar?: HTMLElement;
   bounds: Bounds;
   minimized: boolean;
@@ -60,6 +61,7 @@ let remoteWindowSerial = 0;
 const names = Object.keys(apps) as AppName[];
 const dock = document.querySelector<HTMLElement>("#dock")!;
 attachRefraction(dock);
+attachRefraction(document.querySelector<HTMLElement>(".menubar")!);
 const space = document.querySelector<HTMLElement>("#windows")!;
 const snapPreview = document.createElement("div");
 snapPreview.className = "window-snap-preview";
@@ -151,13 +153,25 @@ function menuItems(items: Command[]): HTMLElement[] {
   });
 }
 
+let menuGlass: { owner: HTMLDetailsElement; dispose(): void } | undefined;
+function clearMenuGlass() {
+  menuGlass?.dispose();
+  menuGlass = undefined;
+}
+
 function bindMenu(menu: HTMLDetailsElement, items?: () => Command[]) {
+  const panel = menu.querySelector<HTMLElement>(".menu-panel")!;
   menu.addEventListener("toggle", () => {
-    if (!menu.open) return;
-    if (items) menu.querySelector(".menu-panel")!.replaceChildren(...menuItems(items()));
+    if (!menu.open) {
+      if (menuGlass?.owner === menu) clearMenuGlass();
+      return;
+    }
+    if (items) panel.replaceChildren(...menuItems(items()));
     document.querySelectorAll<HTMLDetailsElement>(".desktop-menu[open]").forEach((other) => {
       if (other !== menu) other.open = false;
     });
+    clearMenuGlass();
+    menuGlass = { owner: menu, dispose: attachRefraction(panel) };
   });
   // Like macOS: once one menu is open, hovering another title switches to it.
   menu.querySelector("summary")!.addEventListener("pointerenter", (event) => {
@@ -199,6 +213,7 @@ function renderMenus() {
   if (renderedFor === active && renderedInstance === active?.instance) return;
   renderedFor = active;
   renderedInstance = active?.instance;
+  if (menuGlass && appMenus.contains(menuGlass.owner)) clearMenuGlass();
   appMenus.replaceChildren(...activeMenus().map((menu, i) => makeMenu(menu.title,
     () => activeMenus().find(current => current.title === menu.title)?.items ?? [], i === 0)));
 }
@@ -560,8 +575,11 @@ function makeWindow(key: string, label: string, spec: WindowSpec, name?: AppName
   resize.title = "Drag or use arrow keys to resize";
   element.append(header, host, resize);
   space.append(element);
+  const disposeGlass = attachRefraction(header);
+  const disposeMenu = bindContextMenu(header, `${label} window`, (clicked) => clicked.closest("input, textarea") ? [] : windowActions(win));
   const win: DesktopWindow = {
     key, label, spec, title, element, host, header, resize, toolbar, move, minimize, maximize, close, minimized: false,
+    disposeChrome() { disposeGlass(); disposeMenu(); },
     z: 0, bounds: { x: 0, y: 0, width: -1, height: -1 },
   };
   if (!compact.matches) applyBounds(win, bestBounds(spec));
@@ -570,7 +588,6 @@ function makeWindow(key: string, label: string, spec: WindowSpec, name?: AppName
   header.addEventListener("dblclick", (event) => {
     if (!(event.target instanceof Element && event.target.closest(".window-controls, .window-toolbar button, .window-toolbar input"))) maximizeWindow(win);
   });
-  bindContextMenu(header, `${label} window`, (clicked) => clicked.closest("input, textarea") ? [] : windowActions(win));
   bindGeometry(win, header, move, false);
   bindGeometry(win, resize, resize, true);
   return win;
@@ -580,6 +597,7 @@ function removeWindow(win: DesktopWindow) {
   if (windows.get(win.key) !== win) return;
   windows.delete(win.key);
   win.instance?.dispose?.();
+  win.disposeChrome();
   win.element.remove();
   focusNext(win);
 }
@@ -751,6 +769,7 @@ document.addEventListener("keydown", (event) => {
 });
 // App launcher: ⌘K or the menu bar button opens a Spotlight-style search over the apps.
 const launcher = document.querySelector<HTMLDialogElement>("#launcher")!;
+attachRefraction(launcher);
 const launcherInput = document.querySelector<HTMLInputElement>("#launcher-input")!;
 const launcherResults = document.querySelector<HTMLUListElement>("#launcher-results")!;
 type LauncherApp = { label: string; icon: () => HTMLElement; open?: () => void; isOpen?: () => boolean; hint?: string };

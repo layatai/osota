@@ -68,10 +68,7 @@ button:focus-visible, summary:focus-visible {
   justify-content: space-between;
   padding: 0 var(--space-3);
   color: #f5f4e9;
-  background: #1d262bba;
   border-bottom: 1px solid #e1ede927;
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
 }
 
 .menubar-main, .brand, .desktop-menus {
@@ -119,8 +116,6 @@ button:focus-visible, summary:focus-visible {
   border: 1px solid #e0e0d0;
   border-radius: 10px;
   color: var(--ink);
-  background: #f9f8f0;
-  box-shadow: 0 12px 28px #18231d37;
 }
 
 .menu-panel button, .menu-empty {
@@ -237,7 +232,6 @@ button:focus-visible, summary:focus-visible {
   pointer-events: auto;
   border: 1px solid #fbffed9c;
   border-radius: var(--radius-lg);
-  background: var(--paper);
   box-shadow: 0 20px 45px #0917114c, 0 2px 8px #101a1659;
 }
 .desktop-window[data-modal-blocked]::after {
@@ -255,7 +249,6 @@ button:focus-visible, summary:focus-visible {
   --window-head-ink: #f1f1e4;
   --window-head-line: #46534b;
   border-color: #dcebd752;
-  background: #131c1b;
 }
 .desktop-window[data-maximized] { border-radius: var(--radius-md); }
 
@@ -267,7 +260,6 @@ button:focus-visible, summary:focus-visible {
   min-width: 0;
   padding: 0 4px 0 8px;
   border-bottom: 1px solid var(--window-head-line);
-  background: var(--window-head);
   color: var(--window-head-ink);
   cursor: grab;
   user-select: none;
@@ -404,10 +396,6 @@ button:focus-visible, summary:focus-visible {
   border: 1px solid #f4f5df46;
   border-radius: var(--radius-xl);
   color: #fffef0;
-  background: #28382fc2;
-  box-shadow: 0 10px 28px #0d1d19a3, inset 0 1px 0 #f9f8dc1e;
-  -webkit-backdrop-filter: blur(14px);
-  backdrop-filter: var(--glisse-refraction, blur(14px)) saturate(1.25);
 }
 .dock-item {
   position: relative;
@@ -590,6 +578,7 @@ button:focus-visible, summary:focus-visible {
   overflow: auto;
 }
 
+.context-menu[popover] { position: fixed; inset: auto; margin: 0; }
 .context-menu button:focus-visible { outline-offset: -2px; background: #e8ede1; }
 .context-menu button:disabled { color: var(--muted); cursor: default; background: transparent; }
 .context-menu button.context-menu-danger { color: #873e33; }
@@ -630,10 +619,6 @@ button:focus-visible, summary:focus-visible {
   border: 1px solid #fbffed9c;
   border-radius: var(--radius-lg);
   color: var(--ink);
-  background: #f8f6efeb;
-  box-shadow: 0 24px 60px #09171180, 0 2px 8px #101a1659;
-  backdrop-filter: blur(24px);
-  -webkit-backdrop-filter: blur(24px);
 }
 .launcher::backdrop { background: #0d17141f; }
 .launcher-input {
@@ -755,12 +740,6 @@ button:focus-visible, summary:focus-visible {
   margin-block-start: max(env(safe-area-inset-top), var(--space-2));
   overflow: auto;
 }
-
-/* Settings → Appearance → Reduce transparency: solid surfaces instead of blur. */
-[data-reduce-transparency] :is(.menubar, .dock, .launcher, .calendar-popover) { backdrop-filter: none; -webkit-backdrop-filter: none; }
-[data-reduce-transparency] .menubar { background: #1d262b; }
-[data-reduce-transparency] .dock { background: #28382f; }
-[data-reduce-transparency] :is(.launcher, .calendar-popover) { background: #f9f8f0; }
 
 .app-icon--settings { --tile-a: #a7aeb2; --tile-b: #626a70; --symbol: #eef0f0; }
 .app-icon--settings .app-symbol {

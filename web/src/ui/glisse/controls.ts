@@ -22,17 +22,12 @@ export function Button(label: UI.Value<string> | UI.View, action: () => void, op
   return UI.Button(label, action, options).className(`glisse-button glisse-button--${options.variant ?? "glass"}`);
 }
 
-const decorate = (menu: HTMLElement) => {
-  menu.classList.add("glisse-glass", "glisse-menu");
-  return attachRefraction(menu);
-};
-
 export function Menu(label: string, items: () => MenuItem[]): UI.View {
   return new UI.View(() => {
     let close: ReturnType<typeof showContextMenu>;
     const open = () => {
       if (trigger.getAttribute("aria-expanded") === "true") close?.(true);
-      else close = showContextMenu(trigger, label, items(), undefined, { align: "end", decorate });
+      else close = showContextMenu(trigger, label, items(), undefined, { align: "end", topLayer: true });
     };
     const trigger = Button(label, open).attribute("aria-haspopup", "menu").attribute("aria-expanded", "false")
       .onDisappear(() => close?.()).render();
@@ -49,7 +44,7 @@ export function ContextMenu(label: string, content: UI.View, items: () => MenuIt
   return new UI.View(() => {
     const trigger = UI.Group(content).className("glisse-context").attribute("tabindex", "0").accessibilityLabel(label).render();
     trigger.setAttribute("role", "group");
-    const dispose = bindContextMenu(trigger, label, items, { decorate });
+    const dispose = bindContextMenu(trigger, label, items, { topLayer: true });
     return new UI.View(() => trigger).onDisappear(dispose).render();
   });
 }
