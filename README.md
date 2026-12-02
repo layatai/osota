@@ -108,6 +108,10 @@ rm -f "$tmp"
 
 Run this with the desktop's `XDG_CURRENT_DESKTOP` set (for example, `Hyprland` on Omarchy). Pass the paths to your native allowlist files after `scripts/export-linux-app-catalog.py` to mark their matching entries **Native app offline** when the agent isn't connected. Refresh the snapshot after changing the menu or allowlists, then reload the browser.
 
+### Native apps and temporary storage
+
+If Xvfb or an app fails with `Disk quota exceeded` on a shared `/tmp`, use `PrivateTmp=disconnected` in a drop-in for each graphics agent (requires a systemd version that supports it). For X11, also set `TemporaryFileSystem=/tmp/.X11-unix:mode=0700,uid=1000,gid=1000`, replacing the numbers with the agent user's UID and GID so Xvfb can create its socket. Save and close native apps before restarting the agents. This does not change the gateway or Terminal; the agents' private temporary files are discarded on restart.
+
 ## Agents menu
 
 The robot icon in the top-right menu bar can show Omarchy’s cached agent usage: plans, limits, reset times, prepaid balances, and today’s totals. For a user service running as the same account as Omarchy, add this drop-in to `osota.service` and restart only the gateway:
