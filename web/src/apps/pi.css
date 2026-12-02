@@ -1,0 +1,23 @@
+.os-surface.os-pi { container-type: inline-size; min-width: 0; height: 100%; }
+.os-pi .os-pi-toolbar { flex-wrap: wrap; border-bottom: 1px solid var(--line, #e3e2d7); }
+.os-pi .os-pi-toolbar .ui-picker { max-width: 200px; min-width: 0; }
+.os-pi .os-pi-log { min-height: 0; padding: var(--space-3); background: var(--paper, #fafaf5); }
+.os-pi .os-pi-message { margin-bottom: var(--space-3); padding: var(--space-2) var(--space-3); border-radius: var(--radius-md); align-self: stretch; flex-shrink: 0; }
+.os-pi .os-pi-message--user { background: #dce7d866; }
+.os-pi .os-pi-message--thinking, .os-pi .os-pi-message--tool { color: var(--muted, #657062); font-size: var(--text-sm); }
+.os-pi .os-pi-message-text { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; line-height: 1.5; }
+.os-pi .os-pi-approvals { max-height: 35%; overflow: auto; flex-shrink: 0; }
+.os-pi .os-pi-approval { border-block: 1px solid var(--line, #e3e2d7); background: #f0e9d9; align-self: stretch; }
+.os-pi .os-pi-arguments { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 120px; overflow-y: auto; width: 100%; }
+.os-pi .os-pi-input { border-top: 1px solid var(--line, #e3e2d7); flex-shrink: 0; }
+.os-surface.os-pi .ui-text-editor.os-pi-composer { flex: none; width: 100%; height: 64px; min-height: 48px; max-height: 120px; resize: vertical; padding: var(--space-2); border: 1px solid var(--line, #e3e2d7); border-radius: var(--radius-sm); }
+.os-pi .os-pi-status { min-height: 24px; border-top: 1px solid var(--line, #e3e2d7); font-size: var(--text-xs); color: var(--muted, #657062); flex-shrink: 0; }
+.os-pi .os-pi-status-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.os-pi .os-pi-usage { white-space: nowrap; }
+.os-pi-connection { max-width: 440px; line-height: 1.5; }
+.os-pi-connection .ui-picker, .os-pi-connection .ui-text-field { width: 100%; }
+@container (max-width: 480px) {
+ .os-pi .os-pi-toolbar .ui-spacer { display: none; }
+ .os-pi .os-pi-toolbar .ui-picker { max-width: 140px; flex: 1; }
+ .os-pi .os-pi-usage { display: none; }
+}

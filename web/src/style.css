@@ -505,6 +505,11 @@ button:focus-visible, summary:focus-visible {
   width: 64%; aspect-ratio: 1;
   background: radial-gradient(circle, currentColor 36%, transparent 42%) center / calc(100% / 3) calc(100% / 3);
 }
+.app-icon--pi { --tile-a: #8ca98c; --tile-b: #3f6a61; --symbol: #f0f5df; }
+/* Original speech-bubble mark, not another product's artwork. */
+.app-icon--pi .app-symbol { width: 62%; height: 48%; border: max(1px, calc(var(--size) * .045)) solid currentColor; border-radius: 24%; }
+.app-icon--pi .app-symbol::before { content: ""; position: absolute; left: 13%; bottom: -18%; width: 22%; height: 30%; background: currentColor; clip-path: polygon(0 0, 100% 0, 0 100%); }
+.app-icon--pi .app-symbol::after { content: ""; position: absolute; inset: 35% 20%; border-block: max(1px, calc(var(--size) * .03)) solid currentColor; }
 .app-icon--web { --tile-a: #607d8d; --tile-b: #354d62; --symbol: #f0f6ff; }
 .app-icon--web .app-symbol { font-size: calc(var(--size) * .45); font-weight: 650; line-height: 1; }
 .app-favicon { display: block; width: calc(var(--size) * .72); height: calc(var(--size) * .72); object-fit: contain; }

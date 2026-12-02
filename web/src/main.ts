@@ -21,6 +21,7 @@ const apps = {
   terminal: { label: "Terminal", width: 640, height: 420, minWidth: 320, minHeight: 180, load: () => import("./apps/terminal") },
   editor: { label: "Text Editor", width: 720, height: 500, minWidth: 360, minHeight: 240, load: () => import("./apps/editor") },
   notes: { label: "Notes", width: 680, height: 440, minWidth: 360, minHeight: 240, load: () => import("./apps/notes") },
+  pi: { label: "Pi", width: 720, height: 600, minWidth: 360, minHeight: 360, load: () => import("./apps/pi") },
   calculator: { label: "Calculator", width: 240, height: 360, minWidth: 220, minHeight: 340, load: () => import("./apps/calculator") },
   settings: { label: "Settings", width: 680, height: 480, minWidth: 480, minHeight: 340, load: () => import("./apps/settings") },
 };

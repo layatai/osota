@@ -1,0 +1,36 @@
+name: Check
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.14
+      - name: Install local test prerequisites
+        run: sudo apt-get update && sudo apt-get install -y tmux python3
+      - name: Test Go and public native-adapter boundary
+        run: |
+          go test -race ./...
+          go vet ./...
+      - name: Test and build real Bun assets
+        working-directory: web
+        run: |
+          bun install --frozen-lockfile
+          bun run typecheck
+          bun test
+          bun run build
+      - name: Preserve static release builds
+        run: |
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o /tmp/osota-amd64 ./cmd/osota
+          CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -o /tmp/osota-arm64 ./cmd/osota
+      # Real native execution and browser checks are opt-in local checks: public
+      # CI must not download a private library or use provider credentials.

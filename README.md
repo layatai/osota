@@ -1,6 +1,6 @@
 # Osota
 
-Osota is a browser desktop for one owner. Terminal, Files, and Text Editor share a persistent Linux workspace. Notes and Calculator run in their own windows.
+Osota is a browser desktop for one owner. Terminal, Files, and Text Editor share a persistent Linux workspace. Notes and Calculator run in their own windows. The optional **Pi** app connects to a server-side Pi Native runtime for session-only chat and approved tools.
 
 ## Install on Linux
 
@@ -126,6 +126,14 @@ Set the path to Omarchy’s usage directory if `XDG_STATE_HOME` differs. **Reloa
 ## Tailscale menu
 
 Click the Tailscale dots in the top-right menu bar to see the Osota host's connection state, its current exit node if selected, and the devices visible to it. Search by name or address and expand a device to copy its IPv4, IPv6, hostname, or MagicDNS address. The owner-only menu reads status on demand; connecting, account and exit-node changes, and Taildrop remain in the native Tailscale client.
+
+## Chat with Pi Native
+
+Open **Pi** from the dock, Osota menu, or launcher. It uses the same native Rust runtime as the mobile demos, not a browser-side agent or Node service. The runtime is a separately installed, trusted server component; the public Osota build does not download or bundle its source or binary.
+
+Configure `OSOTA_PI_NATIVE_LIBRARY` (or `-pi-native-library`) with the absolute shared-library path, then restart the desktop service. With a compatible ABI 1 library installed, offline Unicode chat and `/echo hello` work without credentials. **Connection…** accepts transient OpenAI or Codex credentials for that session. Only approved `echo` is enabled—no shell, filesystem, or arbitrary tool registration. New Session and window Close discard the conversation and credentials.
+
+See [Pi Native setup, boundaries, and verification](docs/pi-native.md) for installation, lifecycle limits, and real-core/browser test commands. Without the optional runtime, Pi shows a setup message and the rest of the desktop works normally.
 
 ## Build
 
