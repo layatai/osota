@@ -1,5 +1,5 @@
 // Based on Omarchy’s MIT-licensed Agents panel; Osota reads its cache without running collectors.
-import { request } from './shared'
+import { readMenuSnapshot, type MenuReadStatus } from './shared'
 import { Button, ForEach, Gauge, HStack, mount, Spacer, state, Text, VStack } from './ui'
 import './agent-usage.css'
 
@@ -46,54 +46,32 @@ function provider(agent: Agent) {
 
 export function bindAgentUsage(menu: HTMLDetailsElement) {
   const host = menu.querySelector<HTMLElement>('.agents-panel')!
-  const agents = state<Agent[]>([])
-  const message = state('')
-  const loading = state(false)
-  let requestInFlight: AbortController | undefined
-
-  async function reload() {
-    if (loading.value) return
-    const current = requestInFlight = new AbortController()
-    loading.value = true
-    message.value = 'Reading usage…'
-    try {
-      const items = await request<Agent[] | undefined>('/api/agent-usage', { signal: current.signal })
-      if (current.signal.aborted) return
-      agents.value = items ?? []
-      message.value = items === undefined ? 'Agent usage isn’t configured on this host.' : items.length === 0 ? 'No agent usage recorded yet.' : ''
-    } catch {
-      if (!current.signal.aborted) message.value = 'Couldn’t read agent usage.'
-    } finally {
-      if (requestInFlight === current) loading.value = false
-    }
-  }
+  const data = state<Agent[] | undefined>(undefined)
+  const status = state<MenuReadStatus>('loading')
+  const refresh = readMenuSnapshot<Agent[]>(menu, '/api/agent-usage', (phase, value) => {
+    if (phase === 'ready') data.value = value
+    status.value = phase
+  })
+  const agents = () => data.value ?? []
+  const message = () => status.value === 'loading' ? 'Reading usage…' : status.value === 'error' ? 'Couldn’t read agent usage.' :
+    data.value === undefined ? 'Agent usage isn’t configured on this host.' : agents().length === 0 ? 'No agent usage recorded yet.' : ''
 
   host.replaceChildren()
   mount(host, VStack({ spacing: 8, alignment: 'leading' },
     HStack({ spacing: 8 }, Text('Agents').font('headline').accessibilityAddTraits('isHeader'), Spacer(),
-      Button('Reload', () => void reload()).buttonStyle('plain').accessibilityLabel('Reload agent usage').disabled(() => loading.value),
+      Button('Reload', () => void refresh()).buttonStyle('plain').accessibilityLabel('Reload agent usage').disabled(() => status.value === 'loading'),
     ).className('agent-usage-header'),
     Text(() => {
-      const tokens = agents.value.reduce((sum, agent) => sum + (agent.todayTotalTokens ?? 0), 0)
-      const sessions = agents.value.reduce((sum, agent) => sum + (agent.todaySessions ?? 0), 0)
+      const tokens = agents().reduce((sum, agent) => sum + (agent.todayTotalTokens ?? 0), 0)
+      const sessions = agents().reduce((sum, agent) => sum + (agent.todaySessions ?? 0), 0)
       const parts = [tokens ? `${counts.format(tokens)} tokens` : '', sessions ? `${counts.format(sessions)} ${sessions === 1 ? 'session' : 'sessions'}` : ''].filter(Boolean)
       return parts.length ? `Today: ${parts.join(' · ')}` : ''
     }).className('agent-usage-summary'),
-    Text(() => message.value).attribute('role', 'status').className('agent-usage-caption'),
-    ForEach(() => agents.value, provider),
+    Text(message).attribute('role', 'status').className('agent-usage-caption'),
+    ForEach(agents, provider),
     Text(() => {
-      const updated = Math.max(0, ...agents.value.map(agent => Date.parse(agent.updatedAt ?? '') || 0))
+      const updated = Math.max(0, ...agents().map(agent => Date.parse(agent.updatedAt ?? '') || 0))
       return updated ? `Cache updated ${updateDate.format(updated)}` : ''
     }).className('agent-usage-caption'),
   ).className('agent-usage-content'))
-
-  menu.addEventListener('toggle', () => {
-    if (menu.open) void reload()
-    else {
-      requestInFlight?.abort()
-      requestInFlight = undefined
-      loading.value = false
-    }
-  })
-  if (menu.open) void reload()
 }

@@ -605,9 +605,9 @@ button:focus-visible, summary:focus-visible {
   cursor: pointer;
 }
 .menubar-icon:hover { background: #f4f5e721; }
-.agents-menu { position: static; }
-.agents-menu > summary.menubar-icon { display: grid; padding: 0; }
-.agents-menu > .agents-panel {
+.status-menu { position: static; }
+.status-menu > summary.menubar-icon { display: grid; padding: 0; }
+.status-menu > .status-panel {
   left: auto;
   right: var(--space-3);
   min-width: 0;
@@ -687,14 +687,20 @@ button:focus-visible, summary:focus-visible {
   --dock-space: 72px;
 }
 [data-compact] :is(.menubar, .window-header, .dock) { touch-action: manipulation; }
-[data-compact] .menubar { padding-inline: var(--space-2); }
+[data-compact] .menubar { min-width: 0; padding-inline: var(--space-2); }
+[data-compact] .menubar-main { min-width: 0; overflow-x: auto; scrollbar-width: none; white-space: nowrap; }
+[data-compact] .menubar-status { flex: none; }
 [data-compact] .menubar .desktop-menu { position: static; }
 [data-compact] .menubar .menu-panel {
   inset: 100% var(--space-2) auto;
   max-height: min(55dvh, 320px);
   overflow: auto;
 }
+[data-compact] .status-menu > .status-panel { left: auto; width: min(360px, calc(100% - 2 * var(--space-2))); }
 [data-compact] :is(.menubar-icon, .menubar-calendar) { min-width: 36px; height: 36px; }
+@media (max-width: 360px) {
+  [data-compact] #launcher-button { display: none; }
+}
 [data-compact] :is(.desktop-clock, #windows-menu, .desktop-menu:has(.desktop-menu-app)) { display: none; }
 [data-compact] .desktop-window:not([data-focused]) { display: none; }
 [data-compact] .desktop-window {

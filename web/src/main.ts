@@ -722,12 +722,17 @@ for (const name of names) {
 
 appLinks.prepend(...menuItems([{ label: "Search Apps…", shortcut: { key: "k", modifiers: ["command"] }, native: true, action: () => openLauncher() }, null]));
 for (const menu of document.querySelectorAll<HTMLDetailsElement>(".desktop-menu")) bindMenu(menu);
-const agentsMenu = document.querySelector<HTMLDetailsElement>("#agents-menu")!;
-agentsMenu.addEventListener("toggle", () => {
-  void import("./agent-usage").then(({ bindAgentUsage }) => bindAgentUsage(agentsMenu)).catch(() => {
-    agentsMenu.querySelector('[role="status"]')!.textContent = "Couldn’t load agent usage.";
-  });
-}, { once: true });
+function loadStatusMenu(id: string, load: (menu: HTMLDetailsElement) => Promise<void>) {
+  const menu = document.querySelector<HTMLDetailsElement>(id)!;
+  menu.addEventListener("toggle", () => {
+    void load(menu).catch(() => {
+      const message = menu.querySelector('[role="status"]');
+      if (message) message.textContent = "Couldn’t load this menu.";
+    });
+  }, { once: true });
+}
+loadStatusMenu("#agents-menu", (menu) => import("./agent-usage").then(({ bindAgentUsage }) => bindAgentUsage(menu)));
+loadStatusMenu("#tailscale-menu", (menu) => import("./tailscale-menu").then(({ bindTailscale }) => bindTailscale(menu)));
 document.addEventListener("pointerdown", (event) => {
   if (event.target instanceof Element && !event.target.closest(".desktop-menu")) closeMenus();
 });

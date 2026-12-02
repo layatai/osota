@@ -64,6 +64,14 @@ class Handler(SimpleHTTPRequestHandler):
                 self.send_header("Cache-Control", "no-store")
                 self.end_headers()
                 return
+            if p == "/api/tailscale":
+                return self.send_json({"state": "running",
+                    "self": {"name": "macpro", "hostname": "MacPro", "dnsName": "macpro.example.ts.net",
+                             "addresses": ["100.64.0.1", "fd7a:115c:a1e0::1"], "online": True},
+                    "devices": [{"name": "work-mac", "hostname": "Work Mac", "dnsName": "work-mac.example.ts.net",
+                                 "addresses": ["100.64.0.12"], "online": True},
+                                {"name": "archive", "hostname": "Archive", "addresses": ["100.64.0.31"], "online": False}],
+                    "exitNode": {"name": "work-mac", "online": True}})
             if p == "/api/agent-usage":
                 return self.send_json([
                     {"id": "codex", "name": "Codex", "tierLabel": "Pro", "todaySessions": 3,

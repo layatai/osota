@@ -48,6 +48,7 @@ func TestOwnerAndTransportGuards(t *testing.T) {
 		{"health different owner", "GET", origin + "/api/health", "", "udp", "100.64.0.4:1234", 403},
 		{"Linux catalog different owner", "GET", origin + "/api/linux-apps", "", "udp", "100.64.0.4:1234", 403},
 		{"agent usage different owner", "GET", origin + "/api/agent-usage", "", "udp", "100.64.0.4:1234", 403},
+		{"tailnet different owner", "GET", origin + "/api/tailscale", "", "udp", "100.64.0.4:1234", 403},
 		{"manifest different owner", "GET", origin + "/manifest.webmanifest", "", "tcp", "100.64.0.4:1234", 403},
 		{"cross origin", "PUT", origin + "/api/file", "https://other.example", "udp", "100.64.0.2:1234", 403},
 		{"different owner", "GET", origin + "/", "", "udp", "100.64.0.4:1234", 403},
@@ -205,6 +206,7 @@ func TestHTTP3FilesAndTerminalReconnect(t *testing.T) {
 	}{
 		{"/api/health", "Cache-Control", "no-store", 204},
 		{"/api/agent-usage", "Cache-Control", "no-store", 200},
+		{"/api/tailscale", "Cache-Control", "no-store", 204},
 		{"/manifest.webmanifest", "Content-Type", "application/manifest+json", 200},
 	} {
 		response, err := client.Get(origin + test.path)

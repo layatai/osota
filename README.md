@@ -123,6 +123,10 @@ Environment=OSOTA_AGENT_USAGE_DIR=%h/.local/state/omarchy/agents/usage
 
 Set the path to Omarchy’s usage directory if `XDG_STATE_HOME` differs. **Reload** rereads the cache. Osota does not run collectors, read credentials or transcripts, or change accounts.
 
+## Tailscale menu
+
+Click the Tailscale dots in the top-right menu bar to see the Osota host's connection state, its current exit node if selected, and the devices visible to it. Search by name or address and expand a device to copy its IPv4, IPv6, hostname, or MagicDNS address. The owner-only menu reads status on demand; connecting, account and exit-node changes, and Taildrop remain in the native Tailscale client.
+
 ## Build
 
 Use Go 1.27.4 and Bun 1.3.14. Run these commands from the checkout root.

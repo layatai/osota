@@ -59,6 +59,34 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   }
 }
 
+// Status panels read on open or refresh; hidden menus don't keep a request alive.
+export type MenuReadStatus = "loading" | "ready" | "error";
+export function readMenuSnapshot<T>(menu: HTMLDetailsElement, path: string, update: (status: MenuReadStatus, value?: T) => void) {
+  let inFlight: AbortController | undefined;
+  async function refresh() {
+    if (!menu.open || inFlight) return;
+    const current = inFlight = new AbortController();
+    update("loading");
+    try {
+      const result = await request<T | undefined>(path, { signal: current.signal });
+      if (!current.signal.aborted) update("ready", result);
+    } catch {
+      if (!current.signal.aborted) update("error");
+    } finally {
+      if (inFlight === current) inFlight = undefined;
+    }
+  }
+  menu.addEventListener("toggle", () => {
+    if (menu.open) void refresh();
+    else {
+      inFlight?.abort();
+      inFlight = undefined;
+    }
+  });
+  if (menu.open) void refresh();
+  return refresh;
+}
+
 export function withQuery(path: string, params: Record<string, string>): string {
   return path + "?" + new URLSearchParams(params);
 }

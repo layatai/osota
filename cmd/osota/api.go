@@ -15,7 +15,7 @@ import (
 	"osota/internal/workspace"
 )
 
-func registerAPI(mux *http.ServeMux, locations workspace.Locations, notes *workspace.Notes, catalog, usageDir string) {
+func registerAPI(mux *http.ServeMux, locations workspace.Locations, notes *workspace.Notes, catalog, usageDir string, dev bool) {
 	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, _ *http.Request) { reply(w, nil, nil) })
 	mux.HandleFunc("GET /api/agent-usage", func(w http.ResponseWriter, _ *http.Request) {
 		if usageDir == "" {
@@ -26,6 +26,19 @@ func registerAPI(mux *http.ServeMux, locations workspace.Locations, notes *works
 		reply(w, usage, err)
 	})
 	mux.HandleFunc("GET /api/linux-apps", linuxCatalog(catalog))
+	mux.HandleFunc("GET /api/tailscale", func(w http.ResponseWriter, r *http.Request) {
+		if dev {
+			reply(w, nil, nil) // A loopback preview must not reveal the machine's real tailnet.
+			return
+		}
+		status, err := networkconfig.ReadTailnet(r.Context())
+		if err != nil {
+			w.Header().Set("Cache-Control", "no-store")
+			http.Error(w, "Could not read Tailscale status", http.StatusServiceUnavailable)
+			return
+		}
+		reply(w, status, nil)
+	})
 	mux.HandleFunc("GET /api/network", func(w http.ResponseWriter, r *http.Request) {
 		config, err := networkconfig.Read(r.Context())
 		if err != nil {

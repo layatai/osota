@@ -1,0 +1,15 @@
+#tailscale-menu:has(.tailnet-content[data-connection="running"]) > summary { color: #c6d7ab; }
+.tailnet-content > *, .tailnet-record, .tailnet-details, .tailnet-record button > .ui-hstack { width: 100%; min-width: 0; }
+.tailnet-content > .ui-for-each:empty, .tailnet-connection:empty, .tailnet-caption:not([role="status"]):empty { display: none; }
+.tailnet-caption[role="status"]:empty { position: absolute; clip-path: inset(50%); }
+.tailnet-caption { color: var(--muted); font-size: var(--text-sm); }
+.tailnet-connection { font-weight: 650; }
+.tailnet-content[data-connection="running"] .tailnet-connection { color: var(--accent); }
+.tailscale-panel .tailnet-header button { width: auto; padding: var(--space-1) var(--space-2); }
+.tailnet-record { border-top: 1px solid var(--line); }
+.tailnet-record button { white-space: normal; overflow-wrap: anywhere; }
+.tailnet-record button:focus-visible { outline-offset: -2px; }
+.tailnet-device .tailnet-caption { flex-shrink: 0; }
+.tailnet-details { padding: 0 var(--space-2) var(--space-2); }
+.tailnet-address { font-family: var(--font-mono); font-size: var(--text-sm); }
+.tailnet-copy-text { color: var(--accent); white-space: nowrap; }
