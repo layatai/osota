@@ -16,7 +16,7 @@ type WindowInfo = {
   can: { input: boolean; resize: boolean; requestClose: boolean };
 };
 type RemoteApp = { id: string; label: string; iconPng?: string };
-type Snapshot = { id: string; generation: string; mode: "managed" | "shared"; apps: RemoteApp[]; windows: WindowInfo[] };
+type Snapshot = { id: string; generation: string; mode: "managed" | "shared"; apps: RemoteApp[]; windows: WindowInfo[]; resizeLimit?: Size };
 type Message = { version?: number; snapshot?: Snapshot; event?: { upsert?: WindowInfo; remove?: string }; reply?: number; error?: string };
 type Command = { kind: string; window: string; [key: string]: string | number };
 type Attachment = {
@@ -32,11 +32,17 @@ type View = {
   info: WindowInfo;
   canvas: HTMLCanvasElement;
   refresh(): void;
+  syncResize(): void;
   shell: ReturnType<OpenRemoteWindow>;
   watch?: number;
   streamFailed?: boolean;
   drawnRevision?: number;
 };
+
+export function remoteResizeTarget(box: Size, limit: Size = { width: 1440, height: 900 }): Size {
+  const scale = Math.min(1, limit.width / box.width, limit.height / box.height);
+  return { width: Math.max(120, Math.round(box.width * scale)), height: Math.max(80, Math.round(box.height * scale)) };
+}
 
 export function contentPoint(x: number, y: number, box: Size & { left: number; top: number }, pixels: Size, logical: Size) {
   const scale = Math.min(box.width / pixels.width, box.height / pixels.height);
@@ -76,15 +82,15 @@ export function startRemoteWindows(openWindow: OpenRemoteWindow, {
   let stopped = false;
 
   const command = (window: string, kind: string, data?: Record<string, string | number>) => attached?.send({ command: { window, kind, ...data } });
-  const resetFrame = (view: View) => {
+  const resetFrame = (view: View, keepPixels = false) => {
     if (view.drawnRevision !== undefined) command(view.info.id, "releaseInput");
     view.drawnRevision = undefined;
-    if (view.canvas.width || view.canvas.height) view.canvas.width = view.canvas.height = 0;
+    if (!keepPixels && (view.canvas.width || view.canvas.height)) view.canvas.width = view.canvas.height = 0;
   };
-  function stopWatch(view: View) {
+  function stopWatch(view: View, keepPixels = false) {
     if (view.watch !== undefined) attached?.send({ unwatch: view.info.id });
     view.watch = undefined;
-    resetFrame(view);
+    resetFrame(view, keepPixels);
   }
   function syncWatch(view: View) {
     const id = view.info.id;
@@ -102,12 +108,13 @@ export function startRemoteWindows(openWindow: OpenRemoteWindow, {
     const appearance = { title: info.title, iconPng: info.iconPng, modalFor: info.modal && info.parentId ? windowKey(info.parentId) : undefined };
     const existing = views.get(info.id);
     if (existing) {
-      // Frames and window events use separate streams; get a fresh first frame at the new size.
-      if (existing.info.content.revision !== info.content.revision) stopWatch(existing);
+      // Get a fresh first frame for the revision; keep the old pixels visible, but not interactive.
+      if (existing.info.content.revision !== info.content.revision) stopWatch(existing, info.state === "ready");
       if (existing.info.can.input && !info.can.input) command(info.id, "releaseInput");
       existing.info = info;
       existing.shell.update(appearance);
       syncWatch(existing);
+      existing.syncResize();
       return;
     }
     if (dismissed.has(info.id)) return;
@@ -116,6 +123,7 @@ export function startRemoteWindows(openWindow: OpenRemoteWindow, {
     panel.dataset.remoteWindow = info.id;
     if (info.parentId) panel.dataset.remoteParent = info.parentId;
     const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 0;
     canvas.tabIndex = 0;
     const status = document.createElement("div");
     status.className = "remote-status";
@@ -125,11 +133,11 @@ export function startRemoteWindows(openWindow: OpenRemoteWindow, {
       const label = view.info.title;
       if (canvas.getAttribute("aria-label") !== label) canvas.setAttribute("aria-label", label);
       const text = !attached ? "Reconnecting…" : view.info.state !== "ready" ? "Window unavailable" :
-        view.streamFailed ? "Window stream unavailable" : view.drawnRevision === undefined ? "Waiting for window…" :
+        view.streamFailed ? "Window stream unavailable" : view.drawnRevision === undefined ? (canvas.width ? "Resizing…" : "Waiting for window…") :
         view.info.can.input ? "" : "View only";
       if (status.textContent !== text) status.textContent = text;
     };
-    const liveInput = () => attached && !document.hidden && view.info.can.input && view.info.state === "ready" && view.drawnRevision !== undefined;
+    const liveInput = () => attached && !document.hidden && view.info.can.input && view.info.state === "ready" && view.drawnRevision === view.info.content.revision;
     const release = () => { command(info.id, "releaseInput"); };
     canvas.addEventListener("focus", () => { if (liveInput()) command(info.id, "focus"); });
     canvas.addEventListener("blur", release);
@@ -178,23 +186,32 @@ export function startRemoteWindows(openWindow: OpenRemoteWindow, {
       command(info.id, "scroll", { ...point, deltaY: event.deltaY, revision: view.info.content.revision });
     }, { passive: false });
     let resizeTimer = 0;
-    let lastBox = "";
+    let lastSize = "";
+    let sizedConnection: Attachment | undefined;
+    function syncResize() {
+      const connection = attached;
+      const { clientWidth: width, clientHeight: height } = canvas;
+      if (!connection || !view.info.can.resize || view.info.modal || document.hidden || !width || !height) {
+        clearTimeout(resizeTimer);
+        sizedConnection = undefined;
+        return;
+      }
+      const target = remoteResizeTarget({ width, height }, snapshot?.resizeLimit);
+      const size = `${target.width}x${target.height}`;
+      if (sizedConnection === connection && lastSize === size) return;
+      sizedConnection = connection;
+      lastSize = size;
+      clearTimeout(resizeTimer);
+      resizeTimer = window.setTimeout(() => {
+        if (attached === connection && !document.hidden && canvas.clientWidth && canvas.clientHeight && view.info.can.resize && !view.info.modal &&
+            (view.info.content.width !== target.width || view.info.content.height !== target.height)) {
+          command(info.id, "resize", target);
+        }
+      }, 120);
+    }
     const observer = new ResizeObserver(() => {
       syncWatch(view);
-      const connection = attached;
-      if (!view.info.can.resize || view.info.modal || !connection) return;
-      const { clientWidth, clientHeight } = canvas;
-      if (!clientWidth || !clientHeight) return;
-      const box = `${clientWidth}x${clientHeight}`;
-      if (lastBox ? lastBox !== box : view.info.state === "unavailable") {
-        clearTimeout(resizeTimer);
-        resizeTimer = window.setTimeout(() => {
-          if (attached === connection && canvas.getClientRects().length && view.info.can.resize) command(info.id, "resize", {
-            width: Math.max(120, Math.min(1440, clientWidth)), height: Math.max(80, Math.min(900, clientHeight)),
-          });
-        }, 200);
-      }
-      lastBox = box;
+      syncResize();
     });
     const shell = openWindow(windowKey(info.id), appearance, info.content, panel, {
       activate: () => queueMicrotask(() => {
@@ -218,7 +235,7 @@ export function startRemoteWindows(openWindow: OpenRemoteWindow, {
         observer.disconnect();
       },
     });
-    const view: View = { info, canvas, refresh, shell };
+    const view: View = { info, canvas, refresh, syncResize, shell };
     views.set(info.id, view);
     observer.observe(canvas);
     syncWatch(view);
@@ -371,7 +388,10 @@ export function startRemoteWindows(openWindow: OpenRemoteWindow, {
 
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) command("", "releaseInput");
-    for (const view of views.values()) syncWatch(view);
+    for (const view of views.values()) {
+      syncWatch(view);
+      view.syncResize();
+    }
   });
   window.addEventListener("pagehide", (event) => {
     if (!event.persisted) stopped = true;

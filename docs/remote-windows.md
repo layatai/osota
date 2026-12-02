@@ -23,6 +23,7 @@ type Session = {
   id: string;                 // opaque, gateway-assigned
   generation: string;         // changes when the backing desktop is replaced
   mode: 'managed' | 'shared';
+  resizeLimit?: { width: number; height: number }; // maximum native content size
   apps: { id: string; label: string; iconPng?: string }[]; // empty if launch is unavailable
 };
 
@@ -67,7 +68,7 @@ The adapter maps these operations to its native APIs. Unsupported actions must b
 
 `CONNECT /remote-desktop` and the optional `CONNECT /remote-desktop/wayland` use the same WebTransport protocol. The client opens the first bidirectional stream and sends `{"version":1}`. The server replies with `{"version":1,"snapshot":{…}}`. Control messages are newline-delimited JSON. The client sends an increasing, nonzero `uint32` `id` with exactly one of `command`, `watch` (window ID), or `unwatch` (window ID). The server sends `{ "reply": id }` with an optional typed `error`, and sends window changes as `event.upsert` or `event.remove`.
 
-For each accepted watch, the server opens a unidirectional stream. It starts with the watch request ID (`uint32`, big-endian). Each frame starts with four big-endian `uint32`s: content revision, pixel width, pixel height, and PNG byte length; the PNG bytes follow. The protocol bounds frames at 4096 × 4096 and 4 MiB, with one viewer/controller. The X11 agent limits the private display to 1440 × 900 and samples visible windows at up to 10 Hz, skipping unchanged pixels. It implements allowlisted launch, focus, resize, pointer/scroll, keyboard, and cooperative close. Closing a native window uses `WM_DELETE_WINDOW` when available; it never kills the process.
+For each accepted watch, the server opens a unidirectional stream. It starts with the watch request ID (`uint32`, big-endian). Each frame starts with four big-endian `uint32`s: content revision, pixel width, pixel height, and PNG byte length; the PNG bytes follow. The protocol bounds frames at 4096 × 4096 and 4 MiB, with one viewer/controller. The X11 agent uses a private 2560 × 1440 display; the Wayland preview supports up to 1920 × 1080. If the browser window is larger than the agent's limit, Osota requests the same aspect ratio at a smaller size. Agents can send a smaller PNG for a large, hard-to-compress frame without changing the logical coordinates used for input. X11 samples visible windows at up to 10 Hz, skipping unchanged pixels. It implements allowlisted launch, focus, resize, pointer/scroll, keyboard, and cooperative close. Closing a native window uses `WM_DELETE_WINDOW` when available; it never kills the process.
 
 ## Adapters and rollout
 

@@ -29,6 +29,7 @@ from urllib.parse import parse_qs, urlsplit
 
 MAX_WINDOWS = 8
 MAX_PNG = 4 << 20
+MAX_WIDTH, MAX_HEIGHT = 1920, 1080  # The pinned Xpra headless output size.
 MODIFIERS = {"Shift": "shift", "Control": "control", "Alt": "mod1", "Meta": "mod4"}
 KEYS = {"Enter": "Return", "Backspace": "BackSpace", "Escape": "Escape", "Space": "space",
         "Tab": "Tab", "Delete": "Delete", "Home": "Home", "End": "End",
@@ -211,7 +212,7 @@ class Desktop:
 
     def receive_image(self, wid, native):
         width, height = native.get_width(), native.get_height()
-        if not 0 < width <= 1920 or not 0 < height <= 1080:
+        if not 0 < width <= MAX_WIDTH or not 0 < height <= MAX_HEIGHT:
             return
         fmt = native.get_pixel_format()
         if fmt not in {"RGB", "BGR", "RGBX", "BGRX", "RGBA", "BGRA"}:
@@ -235,17 +236,20 @@ class Desktop:
             if popup.size != layer.size and min(popup.size) > 0:
                 layer = layer.resize(popup.size)
             image.alpha_composite(layer, (x, y))
-        out = io.BytesIO()
-        image.save(out, "PNG", compress_level=1)
-        if out.tell() > MAX_PNG:
-            return None
-        return struct.pack(">IIII", item.revision, image.width, image.height, out.tell()) + out.getvalue()
+        for step in (1, 2):
+            if step > 1:
+                image = image.resize(((image.width + 1) // 2, (image.height + 1) // 2), self.image.Resampling.BILINEAR)
+            out = io.BytesIO()
+            image.save(out, "PNG", compress_level=1)
+            if out.tell() <= MAX_PNG:
+                return struct.pack(">IIII", item.revision, image.width, image.height, out.tell()) + out.getvalue()
+        return None
 
     def refresh(self):
         windows = {}
         for wid, item in self.surfaces.items():
             w, h = item.size
-            if item.popup or not item.visible or item.image is None or not (0 < w <= 1440 and 0 < h <= 900):
+            if item.popup or not item.visible or item.image is None or not (0 < w <= MAX_WIDTH and 0 < h <= MAX_HEIGHT):
                 continue
             if len(windows) == MAX_WINDOWS:
                 break
@@ -338,7 +342,7 @@ class Desktop:
             return None
         if kind == "resize":
             w, h = int(cmd.get("width", 0)), int(cmd.get("height", 0))
-            if not (120 <= w <= 1440 and 80 <= h <= 900):
+            if not (120 <= w <= MAX_WIDTH and 80 <= h <= MAX_HEIGHT):
                 return "unsupported"
             item.native.resize(w, h)
             return None
@@ -479,7 +483,8 @@ class Handler(BaseHTTPRequestHandler):
         try:
             self.reply(content_type="application/x-ndjson")
             self.line({"id": "wayland-preview", "generation": d.generation, "mode": "managed",
-                       "apps": [row for row, _ in d.apps.values()], "windows": list(previous.values())})
+                       "apps": [row for row, _ in d.apps.values()], "windows": list(previous.values()),
+                       "resizeLimit": {"width": MAX_WIDTH, "height": MAX_HEIGHT}})
             while True:
                 with d.changed:
                     d.changed.wait(0.1)

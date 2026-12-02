@@ -44,13 +44,7 @@ func (d *x11Desktop) frames(ctx, attachment context.Context, id string, out chan
 		if len(raw) > 0 {
 			hash := crc32.ChecksumIEEE(raw)
 			if content.Revision != previousRevision || hash != previousCRC {
-				img := image.NewRGBA(image.Rect(0, 0, int(content.Width), int(content.Height)))
-				for i := 0; i < len(raw); i += 4 {
-					img.Pix[i], img.Pix[i+1], img.Pix[i+2], img.Pix[i+3] = raw[i+2], raw[i+1], raw[i], 255
-				}
-				var buffer bytes.Buffer
-				if encoder.Encode(&buffer, img) == nil && buffer.Len() <= maxPNG {
-					frame := Frame{Revision: content.Revision, Width: content.Width, Height: content.Height, PNG: buffer.Bytes()}
+				if frame, ok := encodeX11Frame(&encoder, content, raw); ok {
 					select {
 					case <-out:
 					default:
@@ -68,6 +62,26 @@ func (d *x11Desktop) frames(ctx, attachment context.Context, id string, out chan
 		case <-tick.C:
 		}
 	}
+}
+
+func encodeX11Frame(encoder *png.Encoder, content Content, raw []byte) (Frame, bool) {
+	var pngBytes bytes.Buffer
+	for _, step := range []int{1, 2} {
+		w, h := (int(content.Width)+step-1)/step, (int(content.Height)+step-1)/step
+		img := image.NewRGBA(image.Rect(0, 0, w, h))
+		for y := range h {
+			for x := range w {
+				from := 4 * (y*step*int(content.Width) + x*step)
+				to := 4 * (y*w + x)
+				img.Pix[to], img.Pix[to+1], img.Pix[to+2], img.Pix[to+3] = raw[from+2], raw[from+1], raw[from], 255
+			}
+		}
+		pngBytes.Reset()
+		if encoder.Encode(&pngBytes, img) == nil && pngBytes.Len() <= maxPNG {
+			return Frame{Revision: content.Revision, Width: uint32(w), Height: uint32(h), PNG: pngBytes.Bytes()}, true
+		}
+	}
+	return Frame{}, false
 }
 
 func (d *x11Desktop) pixels(id string, attachment context.Context) (Content, []byte, bool) {

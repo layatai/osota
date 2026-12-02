@@ -29,11 +29,17 @@ type App struct {
 }
 
 type Snapshot struct {
-	ID         string   `json:"id"`
-	Generation string   `json:"generation"`
-	Mode       string   `json:"mode"`
-	Apps       []App    `json:"apps"`
-	Windows    []Window `json:"windows"`
+	ID          string   `json:"id"`
+	Generation  string   `json:"generation"`
+	Mode        string   `json:"mode"`
+	Apps        []App    `json:"apps"`
+	Windows     []Window `json:"windows"`
+	ResizeLimit *Size    `json:"resizeLimit,omitempty"`
+}
+
+type Size struct {
+	Width  uint32 `json:"width"`
+	Height uint32 `json:"height"`
 }
 
 type Window struct {

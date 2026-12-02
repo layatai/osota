@@ -55,7 +55,12 @@ func (d *x11Desktop) Command(ctx context.Context, generation string, cmd Command
 		if cmd.Width < 120 || cmd.Width > screenWidth || cmd.Height < 80 || cmd.Height > screenHeight {
 			return ErrUnsupported
 		}
-		if x.ConfigureWindowChecked(d.conn, win.xid, x.ConfigWindowWidth|x.ConfigWindowHeight, []uint32{cmd.Width, cmd.Height}).Check() != nil {
+		geometry, err := x.GetGeometry(d.conn, x.Drawable(win.xid)).Reply()
+		if err != nil {
+			return ErrUnavailable
+		}
+		values := x11ResizeValues(geometry, cmd.Width, cmd.Height)
+		if values == nil || x.ConfigureWindowChecked(d.conn, win.xid, x.ConfigWindowX|x.ConfigWindowY|x.ConfigWindowWidth|x.ConfigWindowHeight, values).Check() != nil {
 			return ErrUnavailable
 		}
 		return nil
@@ -111,6 +116,18 @@ func (d *x11Desktop) Command(ctx context.Context, generation string, cmd Command
 	default:
 		return ErrUnsupported
 	}
+}
+
+func x11ResizeValues(geometry *x.GetGeometryReply, desiredWidth, desiredHeight uint32) []uint32 {
+	border := 2 * int(geometry.BorderWidth)
+	w, h := min(int(desiredWidth), screenWidth-border), min(int(desiredHeight), screenHeight-border)
+	if w <= 0 || h <= 0 {
+		return nil
+	}
+	// A window that grew toward an edge needs to stay reachable by XTEST.
+	x0 := min(max(0, int(geometry.X)), screenWidth-w-border)
+	y0 := min(max(0, int(geometry.Y)), screenHeight-h-border)
+	return []uint32{uint32(x0), uint32(y0), uint32(w), uint32(h)}
 }
 
 func (d *x11Desktop) launch(id string) error {

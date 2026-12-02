@@ -25,7 +25,7 @@ import (
 	"github.com/jezek/xgb/xtest"
 )
 
-const screenWidth, screenHeight = 1440, 900
+const screenWidth, screenHeight = 2560, 1440
 
 type nativeWindow struct {
 	Window
@@ -300,7 +300,7 @@ func (d *x11Desktop) Attach(ctx context.Context) (Snapshot, <-chan Event, error)
 		return Snapshot{}, nil, err
 	}
 	d.attached, d.windows = ctx, next
-	s := Snapshot{ID: "linux-apps", Generation: d.generation, Mode: "managed", Apps: []App{}, Windows: []Window{}}
+	s := Snapshot{ID: "linux-apps", Generation: d.generation, Mode: "managed", Apps: []App{}, Windows: []Window{}, ResizeLimit: &Size{screenWidth, screenHeight}}
 	for _, app := range d.apps {
 		s.Apps = append(s.Apps, app.App)
 	}
