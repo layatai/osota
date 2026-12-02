@@ -64,6 +64,13 @@ class Handler(SimpleHTTPRequestHandler):
                 self.send_header("Cache-Control", "no-store")
                 self.end_headers()
                 return
+            if p == "/api/agent-usage":
+                return self.send_json([
+                    {"id": "codex", "name": "Codex", "tierLabel": "Pro", "todaySessions": 3,
+                     "todayTotalTokens": 243000, "limits": [{"label": "Weekly", "percent": 0.64}]},
+                    {"id": "claude", "name": "Claude Code", "tierLabel": "Max", "limitsStale": True,
+                     "limits": [{"label": "Session", "percent": 0.26}, {"label": "Weekly", "percent": 0.83}]},
+                ])
             if p == "/api/locations":
                 return self.send_json(list(LOCATIONS))
             if p == "/api/files":

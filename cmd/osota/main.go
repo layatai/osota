@@ -83,6 +83,7 @@ func serve(ctx context.Context, args []string) error {
 	remoteDemo := listen.Bool("remote-windows-demo", false, "enable the synthetic remote desktop fixture in the loopback preview")
 	desktopSocket := listen.String("remote-desktop-socket", os.Getenv("OSOTA_REMOTE_DESKTOP_SOCKET"), "optional private Linux Apps agent socket")
 	waylandSocket := listen.String("wayland-desktop-socket", os.Getenv("OSOTA_WAYLAND_DESKTOP_SOCKET"), "optional private Wayland preview agent socket")
+	agentUsageDir := listen.String("agent-usage-dir", os.Getenv("OSOTA_AGENT_USAGE_DIR"), "optional Omarchy agent usage cache directory")
 	if err := listen.Parse(args); err != nil {
 		return err
 	}
@@ -97,6 +98,9 @@ func serve(ctx context.Context, args []string) error {
 	}
 	if *desktopSocket != "" && filepath.Clean(*desktopSocket) == filepath.Clean(*waylandSocket) {
 		return errors.New("remote desktop agents need distinct sockets")
+	}
+	if *agentUsageDir != "" && !filepath.IsAbs(*agentUsageDir) {
+		return errors.New("agent usage needs an absolute cache directory")
 	}
 	if cfg.socket == "" {
 		cfg.socket = filepath.Join(cfg.data, "run", "terminal.sock")
@@ -143,6 +147,9 @@ func serve(ctx context.Context, args []string) error {
 		return err
 	}
 	privatePaths := []string{cfg.data, filepath.Join(filepath.Dir(cfg.data), "config"), cfg.cert, cfg.key, cfg.assets}
+	if *agentUsageDir != "" {
+		privatePaths = append(privatePaths, *agentUsageDir)
+	}
 	for _, agent := range agents {
 		if agent.socket != "" {
 			privatePaths = append(privatePaths, filepath.Dir(agent.socket))
@@ -184,7 +191,7 @@ func serve(ctx context.Context, args []string) error {
 		CheckOrigin: func(r *http.Request) bool { return r.Header.Get("Origin") == cfg.origin },
 	}
 	mux := http.NewServeMux()
-	registerAPI(mux, locations, notes, filepath.Join(cfg.data, "app", "linux-catalog.json"))
+	registerAPI(mux, locations, notes, filepath.Join(cfg.data, "app", "linux-catalog.json"), *agentUsageDir)
 	relays := browser.NewRelays(addr, origin, tlsConfig, authorise)
 	defer relays.Close()
 	registerBrowser(mux, relays, wt)

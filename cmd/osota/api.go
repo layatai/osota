@@ -10,12 +10,21 @@ import (
 	"net/http"
 	"path"
 
+	"osota/internal/agentusage"
 	"osota/internal/networkconfig"
 	"osota/internal/workspace"
 )
 
-func registerAPI(mux *http.ServeMux, locations workspace.Locations, notes *workspace.Notes, catalog string) {
+func registerAPI(mux *http.ServeMux, locations workspace.Locations, notes *workspace.Notes, catalog, usageDir string) {
 	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, _ *http.Request) { reply(w, nil, nil) })
+	mux.HandleFunc("GET /api/agent-usage", func(w http.ResponseWriter, _ *http.Request) {
+		if usageDir == "" {
+			reply(w, nil, nil)
+			return
+		}
+		usage, err := agentusage.Read(usageDir)
+		reply(w, usage, err)
+	})
 	mux.HandleFunc("GET /api/linux-apps", linuxCatalog(catalog))
 	mux.HandleFunc("GET /api/network", func(w http.ResponseWriter, r *http.Request) {
 		config, err := networkconfig.Read(r.Context())

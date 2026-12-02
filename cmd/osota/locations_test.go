@@ -48,7 +48,7 @@ func TestFilesSelectsAndConfinesHostFolder(t *testing.T) {
 	defer locations.Close()
 
 	mux := http.NewServeMux()
-	registerAPI(mux, locations, nil, "")
+	registerAPI(mux, locations, nil, "", "")
 	call := func(method, endpoint, location, path, body string, want int) *httptest.ResponseRecorder {
 		t.Helper()
 		query := url.Values{"location": {location}, "path": {path}}

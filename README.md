@@ -108,6 +108,17 @@ rm -f "$tmp"
 
 Run this with the desktop's `XDG_CURRENT_DESKTOP` set (for example, `Hyprland` on Omarchy). Pass the paths to your native allowlist files after `scripts/export-linux-app-catalog.py` to mark their matching entries **Native app offline** when the agent isn't connected. Refresh the snapshot after changing the menu or allowlists, then reload the browser.
 
+## Agents menu
+
+The robot icon in the top-right menu bar can show Omarchy’s cached agent usage: plans, limits, reset times, prepaid balances, and today’s totals. For a user service running as the same account as Omarchy, add this drop-in to `osota.service` and restart only the gateway:
+
+```ini
+[Service]
+Environment=OSOTA_AGENT_USAGE_DIR=%h/.local/state/omarchy/agents/usage
+```
+
+Set the path to Omarchy’s usage directory if `XDG_STATE_HOME` differs. **Reload** rereads the cache. Osota does not run collectors, read credentials or transcripts, or change accounts.
+
 ## Build
 
 Use Go 1.27.4 and Bun 1.3.14. Run these commands from the checkout root.

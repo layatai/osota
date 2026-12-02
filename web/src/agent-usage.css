@@ -1,0 +1,15 @@
+.agent-usage-content :is(.agent-usage-header, .agent-usage-provider, .agent-usage-provider-title,
+  .agent-usage-limit, .agent-usage-limit-label, .ui-for-each) { width: 100%; min-width: 0; }
+.agent-usage-content :is(.agent-usage-summary, .agent-usage-caption):empty,
+.agent-usage-content > .ui-for-each:empty { display: none; }
+.agent-usage-summary, .agent-usage-caption { color: var(--muted); font-size: var(--text-sm); }
+.agent-usage-summary { font-variant-numeric: tabular-nums; }
+.agent-usage-provider { border-top: 1px solid var(--line); padding-block: var(--space-2); }
+.agent-usage-provider-title > :first-child, .agent-usage-limit-label > :first-child { overflow-wrap: anywhere; }
+.agent-usage-provider-title > .agent-usage-caption { flex-shrink: 0; max-width: 44%; overflow-wrap: anywhere; text-align: right; }
+.agent-usage-limit-label { font-size: var(--text-sm); }
+.agent-usage-number { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.agent-usage-limit .ui-gauge { height: var(--space-2); }
+.agent-usage-limit .ui-gauge::-webkit-meter-bar { border: 0; border-radius: var(--radius-sm); background: var(--line); }
+.agent-usage-limit .ui-gauge::-webkit-meter-optimum-value { border-radius: var(--radius-sm); background: var(--accent); }
+.agents-panel .agent-usage-header button { width: auto; padding: var(--space-1) var(--space-2); }

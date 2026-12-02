@@ -47,6 +47,7 @@ func TestOwnerAndTransportGuards(t *testing.T) {
 		{"health over tcp", "GET", origin + "/api/health", "", "tcp", "100.64.0.2:1234", 421},
 		{"health different owner", "GET", origin + "/api/health", "", "udp", "100.64.0.4:1234", 403},
 		{"Linux catalog different owner", "GET", origin + "/api/linux-apps", "", "udp", "100.64.0.4:1234", 403},
+		{"agent usage different owner", "GET", origin + "/api/agent-usage", "", "udp", "100.64.0.4:1234", 403},
 		{"manifest different owner", "GET", origin + "/manifest.webmanifest", "", "tcp", "100.64.0.4:1234", 403},
 		{"cross origin", "PUT", origin + "/api/file", "https://other.example", "udp", "100.64.0.2:1234", 403},
 		{"different owner", "GET", origin + "/", "", "udp", "100.64.0.4:1234", 403},
@@ -107,6 +108,13 @@ func TestHTTP3FilesAndTerminalReconnect(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(assets, "manifest.webmanifest"), []byte(`{"name":"Osota"}`), 0600); err != nil {
 		t.Fatal(err)
 	}
+	usage := filepath.Join(base, "agent-usage")
+	if err := os.Mkdir(usage, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(usage, "codex.json"), []byte(`{"schemaVersion":1,"id":"codex","name":"Codex","ready":true}`), 0600); err != nil {
+		t.Fatal(err)
+	}
 	data := filepath.Join(base, "data")
 	socket := filepath.Join(base, "relay.sock")
 	_ = os.Mkdir(data, 0700)
@@ -122,7 +130,7 @@ func TestHTTP3FilesAndTerminalReconnect(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	app := make(chan error, 1)
 	go func() {
-		app <- serve(ctx, []string{"-dev", "-remote-windows-demo", "-listen", addr, "-origin", origin, "-assets", assets, "-data", data, "-cert", cert, "-key", key, "-terminal-socket", socket})
+		app <- serve(ctx, []string{"-dev", "-remote-windows-demo", "-listen", addr, "-origin", origin, "-assets", assets, "-data", data, "-cert", cert, "-key", key, "-terminal-socket", socket, "-agent-usage-dir", usage})
 	}()
 	t.Cleanup(func() {
 		cancel()
@@ -196,6 +204,7 @@ func TestHTTP3FilesAndTerminalReconnect(t *testing.T) {
 		status              int
 	}{
 		{"/api/health", "Cache-Control", "no-store", 204},
+		{"/api/agent-usage", "Cache-Control", "no-store", 200},
 		{"/manifest.webmanifest", "Content-Type", "application/manifest+json", 200},
 	} {
 		response, err := client.Get(origin + test.path)
