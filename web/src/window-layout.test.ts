@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { layoutBounds, snapTarget } from "./window-layout";
+import { fitBounds, layoutBounds, snapTarget } from "./window-layout";
 
 const area = { x: 8, y: 8, width: 1001, height: 701 };
 const original = { x: 41, y: 63, width: 420, height: 280 };
@@ -22,6 +22,15 @@ test("anchoring respects window minimums and keeps windows on screen", () => {
   expect(layoutBounds("right", area, original, 600, 240)).toEqual({ x: 409, y: 8, width: 600, height: 701 });
   expect(layoutBounds("topLeft", area, original, 1100, 900)).toEqual(area);
   expect(layoutBounds("center", area, original, 400, 200)).toEqual({ x: 299, y: 219, width: 420, height: 280 });
+});
+
+test("floating windows can overflow both sides and the bottom without losing the title bar", () => {
+  const move = (x: number, y: number) => fitBounds(area, { ...original, x, y }, 360, 240, "floating");
+  expect(move(-100, 600)).toEqual({ ...original, x: -100, y: 600 });
+  expect(move(-2000, -2000)).toEqual({ ...original, x: area.x + 128 - original.width, y: area.y });
+  expect(move(2000, 2000)).toEqual({ ...original, x: area.x + area.width - 128, y: area.y + area.height - 52 });
+  const tiny = { x: 8, y: 8, width: 60, height: 40 };
+  expect(fitBounds(tiny, original, 360, 240, "floating")).toEqual(tiny);
 });
 
 test("drag targets prefer corners, leave the interior alone, and follow the bottom thirds", () => {

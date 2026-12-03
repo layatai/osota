@@ -157,11 +157,13 @@ button:focus-visible, summary:focus-visible {
 .desktop {
   position: relative;
   min-width: 0;
+  overflow: clip; /* Focusing an offscreen window control must not scroll the desktop. */
   isolation: isolate;
 }
 .window-space {
   position: absolute;
   inset: 0 0 var(--dock-space);
+  isolation: isolate; /* Overflowing windows stay below the Dock. */
   pointer-events: none;
 }
 

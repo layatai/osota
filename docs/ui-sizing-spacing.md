@@ -91,7 +91,7 @@ Rules:
 - Clamp the default size to 90% of the work area, never below the app's minimum. On a work area smaller than the minimum (phones), the work area wins so windows stay on screen.
 - Place the first window centred in the work area. Offset each later window by `+24px, +24px` (cascade) and wrap to the top-left of the work area when it would overflow.
 - Maximize fills the work area exactly: inset `--desk-gap`, no dock overlap, radius `--radius-md`.
-- On viewport resize, keep each window inside the work area. Shrink it only down to its minimum size, and move it before shrinking it.
+- Floating windows may extend past the sides or bottom of the work area. Keep at least 128 px of the title bar visible when space permits, and keep it clear of the menu bar and Dock. Browser resize keeps the title bar reachable.
 
 **Terminal sizing:** compute the default from cell metrics (xterm.js `cols`/`rows` × cell size, plus header and padding) so it is always 80×24. When the work area is smaller, fit as many full cells as possible and never fewer than 40 columns.
 

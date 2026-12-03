@@ -326,9 +326,9 @@ function workArea(): Bounds {
   return { x: GAP, y: GAP, width: Math.max(0, view.width - GAP * 2), height: Math.max(0, view.height - GAP * 2) };
 }
 
-function fit(win: DesktopWindow, bounds: Bounds): Bounds {
+function fit(win: DesktopWindow, bounds: Bounds, mode?: Parameters<typeof fitBounds>[4]): Bounds {
   const { minWidth, minHeight } = win.spec;
-  return fitBounds(workArea(), bounds, minWidth, minHeight);
+  return fitBounds(workArea(), bounds, minWidth, minHeight, mode);
 }
 
 function placedBounds(win: DesktopWindow, layout: WindowLayout): Bounds {
@@ -353,7 +353,8 @@ function terminalSize(): { width: number; height: number } {
 }
 
 function applyBounds(win: DesktopWindow, bounds: Bounds) {
-  const next = fit(win, bounds);
+  const floating = win.bounds.width >= 0 && !win.placement && !modalParent(win);
+  const next = fit(win, bounds, floating ? "floating" : "contained");
   if (win.bounds.width !== next.width) win.element.style.width = `${next.width}px`;
   if (win.bounds.height !== next.height) win.element.style.height = `${next.height}px`;
   if (win.bounds.x !== next.x || win.bounds.y !== next.y) win.element.style.transform = `translate3d(${next.x}px, ${next.y}px, 0)`;
