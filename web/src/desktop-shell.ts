@@ -34,6 +34,7 @@ type Hooks = {
   windows(): ShellWindow[];
   launchApps(): void;
   closeMenus(): void;
+  logOut(): void;
   commandBar: HTMLElement;
   syncCommands(): void;
   dock: HTMLElement;
@@ -260,7 +261,8 @@ export function bindDesktopShell(desktop: HTMLElement, space: HTMLElement, hooks
       document.querySelector<HTMLElement>(`#${id} summary`)?.click();
     });
     body.replaceChildren(night, solid, link("Tailscale", "tailscale-menu"), link("Agents", "agents-menu"),
-      button("Settings", () => { overlay.close(); hooks.apps.find(app => app.id === "settings")?.open(); }));
+      button("Settings", () => { overlay.close(); hooks.apps.find(app => app.id === "settings")?.open(); }),
+      button("Log Out…", () => { overlay.close(); hooks.logOut(); }));
     const theme = shellNames[style];
     open("status", "status" in theme ? theme.status : "Quick Settings");
   }
@@ -292,7 +294,9 @@ export function bindDesktopShell(desktop: HTMLElement, space: HTMLElement, hooks
     hooks.syncCommands();
     const theme = shellNames[style];
     status.hidden = !("status" in theme);
-    status.textContent = "status" in theme ? theme.status : "";
+    const statusLabel = "status" in theme ? theme.status : "";
+    status.textContent = statusLabel;
+    status.setAttribute("aria-label", statusLabel);
     activities.hidden = style !== "gnome";
     recents.textContent = style === "ios" ? "App Switcher" : "Recent apps";
   }

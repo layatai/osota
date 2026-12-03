@@ -99,6 +99,16 @@ function closeMenus() {
   closeStatusMenus();
 }
 
+function logOut() {
+  closeMenus();
+  if (!window.confirm("Log out of Osota in this tab? The host, Terminal shells, and native apps will keep running.")) return;
+  for (const win of windows.values()) {
+    // Remote windows use canClose to request that the native app quit. Logging out only detaches.
+    if (win.element.dataset.app !== "remote" && win.instance?.canClose?.() === false) return;
+  }
+  location.replace("/logged-out.html");
+}
+
 // ---- Global menu bar ----------------------------------------------------------------------
 // macOS layout: Osota menu, the focused app's bold menu, its command menus, Edit, Window.
 
@@ -743,6 +753,7 @@ for (const name of names) {
 }
 
 appLinks.prepend(...menuItems([{ label: "Search Apps…", shortcut: { key: "k", modifiers: ["command"] }, native: true, action: () => openLauncher() }, null]));
+appLinks.append(...menuItems([null, { label: "Log Out…", action: logOut }]));
 for (const menu of commandBar.querySelectorAll<HTMLDetailsElement>(".desktop-menu")) menuBar.register(menu);
 menuBar.sync();
 for (const menu of document.querySelectorAll<HTMLDetailsElement>(".status-menu")) menu.addEventListener("toggle", () => {
@@ -921,7 +932,9 @@ function prepareLauncher() {
     search.textContent = "Search";
     const settings = button("Settings", () => { launcher.close(); void openApp("settings"); });
     settings.textContent = "Settings";
-    launcherGroups.append(settings, search);
+    const logout = button("Log Out…", () => { launcher.close(); logOut(); });
+    logout.textContent = "Log Out…";
+    launcherGroups.append(settings, search, logout);
   }
   launcherGroups.hidden = !launcherGroups.childElementCount;
   selectLauncherGroup(style === "kde" ? "favorites" : "apps");
@@ -1005,7 +1018,7 @@ bindContextMenu(workspaceShortcut, "Workspace", () => [
 ]);
 const desktop = document.querySelector<HTMLElement>(".desktop")!;
 const desktopShell = bindDesktopShell(desktop, space, {
-  apps: builtInApps, closeMenus, launchApps: openLauncher,
+  apps: builtInApps, closeMenus, launchApps: openLauncher, logOut,
   dock, commandBar, syncCommands: menuBar.sync,
   windows: () => [...windows.values()].filter(win => !modalParent(win)).sort((a, b) => b.z - a.z).map(win => ({
     label: win.label, minimized: win.minimized,
