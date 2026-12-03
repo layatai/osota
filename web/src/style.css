@@ -133,12 +133,13 @@ button:focus-visible, summary:focus-visible {
   border-radius: 5px;
 }
 .menu-panel button { cursor: pointer; background: transparent; }
-.menu-panel button:hover, .menu-panel button[aria-current] {
+.menu-panel button:hover, .menu-panel button:focus-visible, .menu-panel button[aria-current] {
   background: #e8ede1;
   color: #2f5140;
 }
 .menu-empty { color: var(--muted); }
-#window-links { max-height: calc(100dvh - var(--menubar-height) - 14px); overflow-y: auto; }
+.desktop-menus .menu-panel { max-height: calc(100dvh - var(--menubar-height) - 14px); overflow-y: auto; }
+.desktop-menus .menu-panel button:focus-visible { outline-offset: -2px; }
 
 .desktop-clock {
   font-size: var(--text-sm);
