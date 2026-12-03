@@ -2,6 +2,7 @@
 // Original Osota look; the behavior follows Itsycal: month grid with optional ISO week numbers,
 // an agenda under it, quick event entry, and Itsycal's keyboard navigation.
 import { APIError, json, request, withQuery } from '../shared'
+import { desktopSettingsEvent } from '../desktop-settings'
 import {
   Button, Color, DatePicker, Divider, ForEach, HStack, Image, Menu, mount, Spacer, state, Text, TextField, Toggle, VStack,
 } from '../ui'
@@ -292,11 +293,15 @@ function show(anchor: HTMLElement) {
   root.setAttribute('aria-label', 'Calendar')
   document.body.append(root)
   const mounted = mount(root, view)
-  const rect = anchor.getBoundingClientRect()
-  if (rect.bottom + root.offsetHeight + 6 > window.innerHeight && rect.top > window.innerHeight / 2) {
-    root.style.bottom = `${Math.round(window.innerHeight - rect.top + 6)}px`
-  } else root.style.top = `${Math.round(rect.bottom + 6)}px`
-  root.style.right = `${Math.max(8, Math.round(window.innerWidth - rect.right))}px`
+  function position() {
+    const rect = anchor.getBoundingClientRect()
+    const above = rect.top > window.innerHeight / 2
+    root.style.top = above ? 'auto' : `${Math.round(rect.bottom + 6)}px`
+    root.style.bottom = above ? `${Math.round(window.innerHeight - rect.top + 6)}px` : 'auto'
+    root.style.maxHeight = `${Math.max(0, (above ? rect.top : window.innerHeight - rect.bottom) - 14)}px`
+    root.style.right = `${Math.max(8, Math.round(window.innerWidth - rect.right))}px`
+  }
+  position()
   anchor.setAttribute('aria-expanded', 'true')
 
   const outside = (event: PointerEvent) => {
@@ -306,9 +311,13 @@ function show(anchor: HTMLElement) {
   const midnight = window.setInterval(() => { const now = dayKey(new Date()); if (now !== today.value) today.value = now }, 60_000)
   const syncSettings = () => { settings.value = loadSettings() }
   window.addEventListener('osota-calendar-settings', syncSettings)
+  window.addEventListener(desktopSettingsEvent, position)
+  window.addEventListener('resize', position)
   document.addEventListener('pointerdown', outside, true)
   function close() {
     window.removeEventListener('osota-calendar-settings', syncSettings)
+    window.removeEventListener(desktopSettingsEvent, position)
+    window.removeEventListener('resize', position)
     document.removeEventListener('pointerdown', outside, true)
     window.clearInterval(midnight)
     mounted.dispose()

@@ -1,5 +1,6 @@
 import { desktopSettingsEvent, loadDesktopSettings, saveDesktopSettings, type DesktopStyle } from "./desktop-settings";
 import { element, type AppName } from "./shared";
+import { bindContextMenu } from "./context-menu";
 
 export const shellNames = {
   osota: { launcher: "Search Apps", caption: "Apps" },
@@ -11,6 +12,7 @@ export const shellNames = {
 } as const satisfies Record<DesktopStyle, { launcher: string; caption: string; status?: string }>;
 
 export const isMobileShell = (style: DesktopStyle) => style === "ios" || style === "android";
+export const isTaskbarShell = (style: string | undefined) => style === "kde" || style === "win2k";
 const defaultPins: AppName[] = ["files", "terminal", "browser", "settings"];
 const pinKey = "osota.desktop-pins";
 
@@ -32,6 +34,9 @@ type Hooks = {
   windows(): ShellWindow[];
   launchApps(): void;
   closeMenus(): void;
+  commandBar: HTMLElement;
+  syncCommands(): void;
+  dock: HTMLElement;
 };
 
 /** Home, window overview and status controls share the existing application and window managers. */
@@ -40,6 +45,10 @@ export function bindDesktopShell(desktop: HTMLElement, space: HTMLElement, hooks
   const names = hooks.apps.map(app => app.id);
   let pins = loadPins(names);
   let style = loadDesktopSettings().desktopStyle;
+  const menubar = document.querySelector<HTMLElement>(".menubar")!;
+  const barMain = menubar.querySelector<HTMLElement>(".menubar-main")!;
+  const barStatus = menubar.querySelector<HTMLElement>(".menubar-status")!;
+  const clock = document.querySelector<HTMLElement>("#calendar-button")!;
   const button = (text: string, action: () => void) => {
     const node = element("button", "shell-button", text);
     node.type = "button";
@@ -72,22 +81,47 @@ export function bindDesktopShell(desktop: HTMLElement, space: HTMLElement, hooks
     home.hidden = true;
     space.inert = false;
   }
+  function tile(app: ShellApp, action = app.open) {
+    const node = button(app.label, action);
+    node.dataset.homeApp = app.id;
+    node.prepend(app.icon());
+    return node;
+  }
   function refreshHome() {
-    const tile = (app: ShellApp) => {
-      const node = button(app.label, app.open);
-      node.prepend(app.icon());
-      return node;
-    };
-    grid.replaceChildren(...hooks.apps.filter(app => !pins.includes(app.id)).map(tile));
-    pinned.replaceChildren(...hooks.apps.filter(app => pins.includes(app.id)).map(tile));
+    const loose = hooks.apps.filter(app => !pins.includes(app.id));
+    const tools = loose.filter(app => ["calculator", "editor", "pi"].includes(app.id));
+    grid.replaceChildren(...loose.filter(app => !tools.includes(app)).map(app => tile(app)));
+    if (tools.length === 1) grid.append(tile(tools[0]));
+    if (tools.length > 1) {
+      const folder = button("Tools", () => {
+        body.replaceChildren(...tools.map(app => tile(app, () => { overlay.close(); app.open(); })));
+        open("folder", "Tools");
+      });
+      folder.classList.add("shell-folder");
+      const icons = element("span", "shell-folder-icons");
+      icons.append(...tools.map(app => app.icon()));
+      folder.prepend(icons);
+      grid.append(folder);
+    }
+    pinned.replaceChildren(...hooks.apps.filter(app => pins.includes(app.id)).map(app => tile(app)));
+    pinned.hidden = !pinned.childElementCount;
     appsButton.textContent = style === "ios" ? "App Library" : "All apps";
   }
+  bindContextMenu(home, "Home screen", target => {
+    const app = hooks.apps.find(item => item.id === target.closest<HTMLElement>("[data-home-app]")?.dataset.homeApp);
+    if (!app) return [];
+    return [{ label: pins.includes(app.id) ? `Unpin ${app.label}` : `Pin ${app.label}`, action: () => togglePin(app.id) }];
+  });
 
   const nav = element("nav", "shell-mobile-nav");
   nav.setAttribute("aria-label", "Phone navigation");
   const homeButton = button("Home", showHome);
+  homeButton.classList.add("shell-home-handle");
   const recents = button("Recent apps", showWindows);
-  nav.append(homeButton, recents, button("Apps", hooks.launchApps));
+  recents.classList.add("shell-recents-button");
+  const library = button("Apps", hooks.launchApps);
+  library.classList.add("shell-library-button");
+  nav.append(library, homeButton, recents);
   desktop.append(nav);
 
   // The home handle supports a swipe without taking over scrolling in app content.
@@ -135,13 +169,49 @@ export function bindDesktopShell(desktop: HTMLElement, space: HTMLElement, hooks
 
   const activities = button("Activities", showWindows);
   activities.classList.add("shell-activities");
-  document.querySelector(".menubar-main")!.prepend(activities);
+  barMain.prepend(activities);
+  const clockSlot = element("div", "shell-clock-slot");
+  menubar.insertBefore(clockSlot, barStatus);
   const status = button("Quick Settings", showStatus);
   status.classList.add("shell-status");
-  document.querySelector(".menubar-status")!.append(status);
-  for (const node of [activities, recents, status]) node.setAttribute("aria-haspopup", "dialog");
+  barStatus.append(status);
+  for (const node of [activities, recents, library, status]) node.setAttribute("aria-haspopup", "dialog");
 
-  function open(mode: "windows" | "status", title: string, ...controls: HTMLButtonElement[]) {
+  const drawer = element("div", "shell-command-drawer");
+  drawer.id = "shell-command-drawer";
+  drawer.hidden = true;
+  menubar.append(drawer);
+  const commands = button("Commands", () => {
+    if (!drawer.hidden) { closeDrawer(); return; }
+    hooks.closeMenus();
+    drawer.hidden = false;
+    commands.setAttribute("aria-expanded", "true");
+    hooks.syncCommands();
+    drawer.querySelector<HTMLElement>('summary[tabindex="0"]')?.focus({ preventScroll: true });
+  });
+  commands.classList.add("shell-commands");
+  commands.setAttribute("aria-label", "App commands");
+  commands.setAttribute("aria-controls", drawer.id);
+  commands.setAttribute("aria-expanded", "false");
+  barMain.append(commands);
+  function closeDrawer() {
+    if (drawer.hidden) return;
+    hooks.closeMenus();
+    drawer.hidden = true;
+    commands.setAttribute("aria-expanded", "false");
+  }
+  const outsideDrawer = (event: Event) => {
+    if (event.target instanceof Node && !drawer.contains(event.target) && !commands.contains(event.target)) closeDrawer();
+  };
+  document.addEventListener("pointerdown", outsideDrawer);
+  document.addEventListener("focusin", outsideDrawer);
+  document.addEventListener("keydown", event => {
+    if (event.key !== "Escape" || event.defaultPrevented || drawer.hidden) return;
+    closeDrawer();
+    commands.focus({ preventScroll: true });
+  });
+
+  function open(mode: "windows" | "status" | "folder", title: string, ...controls: HTMLButtonElement[]) {
     hooks.closeMenus();
     overlay.dataset.mode = mode;
     heading.textContent = title;
@@ -195,15 +265,31 @@ export function bindDesktopShell(desktop: HTMLElement, space: HTMLElement, hooks
     open("status", "status" in theme ? theme.status : "Quick Settings");
   }
   function syncPins() {
-    for (const item of desktop.querySelectorAll<HTMLElement>("[data-shell-app]")) {
+    for (const item of hooks.dock.querySelectorAll<HTMLElement>("[data-shell-app]")) {
       item.toggleAttribute("data-pinned", pins.some(pin => pin === item.dataset.shellApp));
     }
   }
   function syncTheme() {
     const current = loadDesktopSettings().desktopStyle;
-    if (style !== current) { exitHome(); overlay.close(); }
+    if (style !== current) { exitHome(); overlay.close(); closeDrawer(); }
     style = current;
-    root.toggleAttribute("data-mobile-shell", isMobileShell(style));
+    const mobile = isMobileShell(style);
+    const taskbar = isTaskbarShell(style);
+    const alternate = style !== "osota";
+    root.toggleAttribute("data-mobile-shell", mobile);
+    root.toggleAttribute("data-shell-taskbar", taskbar);
+    // Move controls, never recreate them: command listeners and live windows keep their identity.
+    if (taskbar && hooks.dock.parentElement !== menubar) menubar.insertBefore(hooks.dock, barStatus);
+    else if (!taskbar && hooks.dock.parentElement !== desktop) desktop.append(hooks.dock);
+    const commandSlot = alternate ? drawer : barMain;
+    if (hooks.commandBar.parentElement !== commandSlot) commandSlot.append(hooks.commandBar);
+    const toggleSlot = mobile ? barStatus : barMain;
+    if (commands.parentElement !== toggleSlot) toggleSlot.prepend(commands);
+    commands.hidden = !alternate;
+    clockSlot.hidden = !(mobile || style === "gnome");
+    const timeSlot = clockSlot.hidden ? barStatus : clockSlot;
+    if (clock.parentElement !== timeSlot) timeSlot.append(clock);
+    hooks.syncCommands();
     const theme = shellNames[style];
     status.hidden = !("status" in theme);
     status.textContent = "status" in theme ? theme.status : "";
@@ -213,14 +299,20 @@ export function bindDesktopShell(desktop: HTMLElement, space: HTMLElement, hooks
   window.addEventListener(desktopSettingsEvent, syncTheme);
   syncPins();
   syncTheme();
+  function togglePin(id: AppName) {
+    pins = pins.includes(id) ? pins.filter(pin => pin !== id) : [...pins, id];
+    try { localStorage.setItem(pinKey, JSON.stringify(pins)); } catch { /* remains applied for this page */ }
+    syncPins();
+    if (!home.hidden) {
+      const restoreFocus = home.contains(document.activeElement);
+      refreshHome();
+      if (restoreFocus) (home.querySelector<HTMLElement>(`[data-home-app="${id}"]`) ?? home.querySelector<HTMLElement>(".shell-folder") ?? appsButton)
+        .focus({ preventScroll: true });
+    }
+  }
   return {
     get pins(): readonly AppName[] { return pins; },
-    togglePin(id: AppName) {
-      pins = pins.includes(id) ? pins.filter(pin => pin !== id) : [...pins, id];
-      try { localStorage.setItem(pinKey, JSON.stringify(pins)); } catch { /* remains applied for this page */ }
-      syncPins();
-      if (!home.hidden) refreshHome();
-    },
+    togglePin,
     showHome, exitHome,
     refreshWindows() { if (overlay.open && overlay.dataset.mode === "windows") renderWindows(); },
   };
