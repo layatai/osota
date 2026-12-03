@@ -161,7 +161,14 @@ The menu bar follows macOS: the **Osota** menu (Search Apps… and the app list)
 
 ## Desktop appearance
 
-**Settings → Appearance** switches the desktop chrome between Osota, GNOME, KDE Plasma, Windows 2000, iOS, and Android presets, inspired by [Unkernel’s desktop picker](https://github.com/pithings/unkernel/tree/32d1e791f30ba0cd97d3dbe7244c3df545bdad47/web/src/themes). The presets use the same Osota menus, Dock, windows and launcher. The style and Auto/Light/Dark chrome setting are saved in this browser and do not restart apps or change their content palettes. KDE Plasma and Windows 2000 place the command and status bar at the bottom. No upstream assets, guest kernel, or framework are required.
+**Settings → Appearance** switches between Osota, GNOME, KDE Plasma, Windows 2000, iOS, and Android desktops, inspired by [Unkernel’s shells](https://github.com/pithings/unkernel/tree/32d1e791f30ba0cd97d3dbe7244c3df545bdad47/web/src/themes). Themes retain Osota’s running windows, app commands, and backend. The style, chrome color, and built-in app pins are saved in this browser.
+
+- **GNOME:** Activities shows open windows and links to the app grid. Quick Settings exposes Osota appearance settings and the read-only status panels.
+- **KDE Plasma:** the bottom panel opens an Applications launcher with Favorites and Places. Click an active task button to minimize it; click again to restore it.
+- **Windows 2000:** the bottom taskbar opens Start with Programs, Places, Settings, and Search. Task buttons minimize and restore windows.
+- **iOS and Android:** Home has app icons and pinned apps, with App Library or App drawer respectively. Home and Recents are always reachable through buttons; on touch, an upward swipe on Home returns home and an upward swipe held for 300 ms opens Recents. Swiping sideways on Home switches to the previous window. Recents shows app icons, not screenshots of private windows.
+
+These are Osota adaptations. No upstream artwork, React, guest kernel, host device permissions, or external photo downloads are required.
 
 ## Migration status
 
