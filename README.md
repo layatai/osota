@@ -36,6 +36,10 @@ Right-click a file or folder in Files for **Rename**, **Copy**, or **Cut**. Navi
 
 Drag a file or folder onto another folder to move it there. Drop onto **Home** or **Workspace** to move it to that location’s top level, or onto the **Parent folder** button to move it one level up.
 
+### Leave Osota
+
+Choose **Log Out…** from the Osota menu to leave this browser tab. In alternate desktops it’s also available from Start or the status panel. Osota checks for unsaved edits before leaving. Terminal shells and native apps stay running, and your Tailscale identity is unchanged.
+
 ### Arrange windows
 
 Use the **Window** menu to tile the focused Osota window into halves, quarters, or thirds, maximize it, or restore its previous size. Press **⌃⌥ + an arrow** for a half, **⌃⌥↩** to maximize, and **⌃⌥⌫** to restore. Drag a title bar to an edge or corner to preview a layout, then release to apply it. Turn off drag snapping in **Settings → Desktop & Dock**. These controls are inspired by [Rectangle](https://github.com/rxhanson/Rectangle) and work only inside Osota.

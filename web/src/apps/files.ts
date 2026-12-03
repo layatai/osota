@@ -433,6 +433,7 @@ function mountFolder(host: HTMLElement, context: AppContext, setTitle: (title: s
 
   return {
     commands,
+    canClose: () => !busy.value,
     activate: refreshVisible,
     dispose() {
       disposed = true
