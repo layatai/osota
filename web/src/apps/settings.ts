@@ -130,7 +130,10 @@ export function mount(host: HTMLElement, _context: AppContext): AppInstance {
         LabeledContent('Desktop style', Picker('Desktop style', bind(() => desktop.value.desktopStyle,
           value => setDesktop({ desktopStyle: value as DesktopStyle })), Object.entries(desktopStyles).map(([value, label]) => ({ value, label })))),
         LabeledContent('Chrome appearance', Picker('Chrome appearance', bind(() => desktop.value.shellColor,
-          value => setDesktop({ shellColor: value as ShellColor })), Object.entries(shellColors).map(([value, label]) => ({ value, label })))),
+          value => setDesktop({ shellColor: value as ShellColor })), Object.entries(shellColors).map(([value, label]) => ({ value, label })))
+          .disabled(() => desktop.value.desktopStyle === 'win2k')),
+        Text('Windows 2000 uses its classic light palette.').font('caption').foregroundStyle(Color.secondary)
+          .hidden(() => desktop.value.desktopStyle !== 'win2k'),
       ).className('settings-group'),
       Section('Accent colour',
         HStack({ spacing: 10 },

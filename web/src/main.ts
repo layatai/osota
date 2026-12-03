@@ -9,7 +9,7 @@ import { appIcon, remoteAppIcon } from "./icons";
 import { modalStack } from "./window-modal";
 import { formatPattern, loadSettings } from "./calendar/format";
 import { applyDesktopSettings, desktopSettingsEvent, loadDesktopSettings, loadWebApps, parseWebApp, webAppsEvent, webAppsKey } from "./desktop-settings";
-import { bindDesktopShell, isMobileShell, shellNames, type ShellApp } from "./desktop-shell";
+import { bindDesktopShell, isMobileShell, isTaskbarShell, shellNames, type ShellApp } from "./desktop-shell";
 import { ariaShortcut, formatShortcut } from "./keyboard-shortcut";
 import { bindMenuBar } from "./menu-bar";
 import { fitBounds, layoutBounds, snapTarget, windowLayouts, type Bounds, type WindowLayout } from "./window-layout";
@@ -711,7 +711,7 @@ function windowActions(win: DesktopWindow): MenuItem[] {
 function minimizeFromTaskbar(win?: DesktopWindow): boolean {
   closeMenus();
   const style = document.documentElement.dataset.desktop;
-  if (!win || win !== active || (style !== "kde" && style !== "win2k") || modalParent(win)) return false;
+  if (!win || win !== active || !isTaskbarShell(style) || modalParent(win)) return false;
   win.minimize.click();
   return true;
 }
@@ -910,6 +910,9 @@ function prepareLauncher() {
     const item = button(label, () => selectLauncherGroup(id));
     item.textContent = label;
     item.dataset.group = id;
+    if (style === "win2k") item.addEventListener("pointerenter", event => {
+      if (event.pointerType === "mouse" && launcherGroup !== id) selectLauncherGroup(id);
+    });
     return item;
   }));
   if (style === "win2k") {
@@ -1002,6 +1005,7 @@ bindContextMenu(workspaceShortcut, "Workspace", () => [
 const desktop = document.querySelector<HTMLElement>(".desktop")!;
 const desktopShell = bindDesktopShell(desktop, space, {
   apps: builtInApps, closeMenus, launchApps: openLauncher,
+  dock, commandBar, syncCommands: menuBar.sync,
   windows: () => [...windows.values()].filter(win => !modalParent(win)).sort((a, b) => b.z - a.z).map(win => ({
     label: win.label, minimized: win.minimized,
     icon: () => win.move.firstElementChild!.cloneNode(true) as HTMLElement,

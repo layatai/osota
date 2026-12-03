@@ -37,7 +37,7 @@
 
 [data-desktop="gnome"] {
   --menubar-height: 32px;
-  --window-header: 38px;
+  --window-header: 46px;
   --radius-lg: 12px;
   --radius-xl: 20px;
 }
@@ -62,7 +62,7 @@
   background: var(--shell-selection);
 }
 [data-desktop="kde"] {
-  --menubar-height: 30px;
+  --menubar-height: 52px;
   --window-header: 32px;
   --radius-lg: 7px;
   --radius-xl: 12px;
@@ -74,8 +74,10 @@
 [data-desktop="kde"] .dock-item[data-open="true"]::after { border-radius: 0; background: currentColor; }
 [data-desktop="kde"] .window-control--close:hover { background: #b93549; color: #fff; }
 
-[data-desktop="win2k"] {
-  --menubar-height: 28px;
+:root[data-desktop="win2k"] {
+  color-scheme: light;
+  --font-ui: Tahoma, Arial, sans-serif;
+  --menubar-height: 34px;
   --window-header: 26px;
   --shell-menu: light-dark(#d4d0c8, #353a3e);
   --shell-launcher: var(--shell-menu);
@@ -87,13 +89,6 @@
 [data-desktop="win2k"] :is(.dock, .desktop-window, .launcher, .menu-panel) {
   border-radius: 0;
   box-shadow: inset 1px 1px #fff8, inset -1px -1px #0008, 1px 3px 8px #0006;
-}
-[data-desktop="win2k"] .dock {
-  left: 0; right: 0; bottom: 0;
-  transform: none;
-  max-width: none;
-  overflow: auto;
-  scrollbar-width: thin;
 }
 [data-desktop="win2k"] .dock-item {
   display: flex;
@@ -123,23 +118,12 @@
 
 [data-desktop="ios"] { --menubar-height: 32px; --radius-lg: 18px; --radius-xl: 24px; }
 [data-desktop="android"] { --menubar-height: 30px; --radius-lg: 14px; --radius-xl: 22px; }
-[data-desktop="ios"] .dock { background: light-dark(#f6f8f4df, #343742e8); color: var(--shell-text); }
-[data-desktop="android"] .dock { background: light-dark(#e3ebd7, #344139); color: var(--shell-text); }
-[data-desktop="ios"] .dock-item .app-icon { border-radius: 23%; }
-[data-desktop="android"] .dock-item .app-icon { border-radius: 50%; }
-:is([data-desktop="ios"], [data-desktop="android"]) .dock-item[data-active="true"] { background: var(--shell-selection); }
-:is([data-desktop="ios"], [data-desktop="android"]) .dock-item[data-open="true"]::after { background: currentColor; }
-:is([data-desktop="ios"], [data-desktop="android"]) .dock-label {
-  color: var(--shell-text);
-  background: var(--shell-menu);
-}
 :is([data-desktop="ios"], [data-desktop="android"]) .launcher { border-radius: var(--radius-xl); }
 [data-compact]:not([data-desktop="osota"]) { --menubar-height: 40px; }
 [data-compact]:is([data-desktop="ios"], [data-desktop="android"]) .launcher[open] {
   margin: auto auto max(var(--space-2), env(safe-area-inset-bottom));
   max-height: calc(var(--keyboard-height, 100dvh) - var(--space-4));
 }
-:is([data-desktop="ios"], [data-desktop="android"])[data-reduce-transparency] .dock { background: var(--shell-menu); }
 [data-reduce-transparency] .launcher { background: var(--shell-menu); }
 .settings-section-picker.ui-picker { display: none; }
 @container ui-split (max-width: 420px) {
@@ -280,4 +264,164 @@
 }
 @media (max-width: 430px) {
   .shell-home-grid, .shell-home-pins { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+
+/* The themed chrome owns the frame. Osota's command menus pop out on demand. */
+.menubar .shell-commands { min-height: 26px; white-space: nowrap; }
+.shell-command-drawer {
+  position: absolute;
+  inset: calc(100% + var(--space-1)) auto auto var(--space-2);
+  width: max-content;
+  max-width: calc(100% - var(--space-4));
+  padding: var(--space-1);
+  border: 1px solid var(--shell-line);
+  border-radius: var(--radius-md);
+  background: var(--shell-menu);
+  color: var(--shell-text);
+  box-shadow: 0 5px 20px #0004;
+}
+.shell-command-drawer .desktop-menus { flex-wrap: wrap; }
+.shell-command-drawer summary:is(:hover, :focus-visible), .shell-command-drawer .desktop-menu[open] summary {
+  background: var(--shell-selection);
+}
+.shell-command-drawer .menu-panel { z-index: 1; max-width: calc(100vw - var(--space-4)); }
+[data-compact] .menubar .shell-command-drawer .menu-panel { left: 0; right: auto; }
+[data-shell-taskbar] .shell-command-drawer { inset-block: auto calc(100% + var(--space-1)); }
+
+[data-shell-taskbar] { --dock-space: 0px; }
+[data-shell-taskbar] .menubar { gap: var(--space-2); padding-inline: var(--space-1); }
+[data-shell-taskbar] .menubar-main { order: 1; flex: none; }
+[data-shell-taskbar] .menubar-status { order: 2; flex: none; border-inline-start: 1px solid var(--shell-line); padding-inline-start: var(--space-1); }
+[data-shell-taskbar] .menubar > .dock {
+  position: static;
+  z-index: auto;
+  flex: 1 1 auto;
+  align-self: stretch;
+  align-items: center;
+  transform: none;
+  min-width: 0;
+  min-height: 0;
+  max-width: none;
+  padding-block: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  border: 0;
+  box-shadow: none;
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+[data-shell-taskbar] .dock > .dock-item { flex-shrink: 0; }
+[data-shell-taskbar] .dock .app-icon { --size: min(var(--dock-icon), calc(var(--menubar-height) - 12px)); }
+[data-shell-taskbar] .dock-item[data-active="true"] { color: var(--shell-text); }
+[data-shell-taskbar] .dock-item:first-child { position: sticky; inset-inline-start: 0; z-index: 1; background: var(--shell-menu); }
+[data-shell-taskbar] .dock-item:first-child:focus-visible { outline-color: var(--shell-text); outline-offset: -2px; }
+[data-shell-taskbar] #launcher-button { display: none; }
+[data-desktop="win2k"] .dock-item .app-icon { --size: min(calc(var(--dock-icon) * .5), 22px); }
+[data-desktop="win2k"] .menubar { box-shadow: inset 0 1px #fff, inset 0 -1px #888; }
+[data-desktop="kde"] .launcher[open] {
+  display: grid;
+  grid-template-columns: minmax(92px, 26%) minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+[data-desktop="kde"] .launcher-input { grid-column: 1 / -1; grid-row: 1; }
+[data-desktop="kde"] .launcher-groups { grid-column: 1; grid-row: 2 / 4; border-inline-end: 1px solid var(--shell-line); }
+[data-desktop="kde"] .launcher-results { grid-column: 2; grid-row: 2; }
+[data-desktop="kde"] .launcher-pin { grid-column: 2; grid-row: 3; justify-self: end; }
+:is([data-desktop="kde"], [data-desktop="win2k"]) .launcher-groups {
+  flex-direction: column;
+  flex-wrap: nowrap;
+  overflow-y: auto;
+}
+:is([data-desktop="kde"], [data-desktop="win2k"]) .launcher-groups button { text-align: start; }
+[data-desktop="win2k"] .launcher[open] {
+  display: grid;
+  grid-template-columns: 26px 90px minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+}
+[data-desktop="win2k"] .launcher::before {
+  content: "Osota";
+  grid-row: 1 / -1;
+  writing-mode: vertical-rl;
+  rotate: 180deg;
+  font-weight: 700;
+  padding: var(--space-2) var(--space-1);
+  color: #fff;
+  background: linear-gradient(#1a367d, #405b97);
+}
+[data-desktop="win2k"] .launcher-groups { grid-column: 2; grid-row: 1 / -1; border-inline-end: 1px solid var(--shell-line); }
+[data-desktop="win2k"] .launcher > :is(.launcher-input,.launcher-results) { grid-column: 3; }
+[data-desktop="win2k"] .launcher-groups > button { border: 0; }
+
+.shell-clock-slot { min-width: 0; justify-self: center; }
+[data-desktop="gnome"] .menubar, [data-mobile-shell] .menubar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: var(--space-2);
+}
+:is([data-desktop="gnome"], [data-mobile-shell]) .menubar-status { justify-self: end; }
+[data-desktop="gnome"] .calendar-tile, [data-mobile-shell] .calendar-tile { display: none; }
+[data-desktop="gnome"] .window-header:not(.window-header--unified) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, auto) minmax(76px, 1fr);
+}
+[data-desktop="gnome"] .window-header:not(.window-header--unified) .window-title { grid-column: 2; }
+[data-desktop="gnome"] .window-controls { justify-self: end; }
+
+[data-mobile-shell] .menubar {
+  grid-template-columns: auto minmax(0, 1fr);
+  color: var(--shell-text);
+  background: var(--shell-menu);
+}
+[data-mobile-shell] .menubar-main { display: none; }
+[data-mobile-shell] .shell-clock-slot { justify-self: start; }
+[data-mobile-shell] .shell-clock-slot .desktop-clock { display: inline; }
+[data-mobile-shell] .menubar-status { justify-content: end; min-width: 0; }
+[data-mobile-shell] #launcher-button { display: none; }
+[data-mobile-shell] .menubar .shell-status { color: inherit; }
+[data-mobile-shell] .desktop-window:not([data-app="terminal"]) {
+  --window-head: var(--shell-menu);
+  --window-head-ink: var(--shell-text);
+  --window-head-line: var(--shell-line);
+}
+[data-desktop="ios"] .window-header:not(.window-header--unified) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, auto) minmax(76px, 1fr);
+}
+[data-desktop="ios"] .window-header:not(.window-header--unified) .window-title { grid-column: 2; }
+[data-desktop="ios"] .window-controls { justify-self: end; }
+[data-desktop="android"] .window-header { padding-inline-start: var(--space-4); }
+[data-mobile-shell] .shell-mobile-nav { align-items: center; }
+.shell-mobile-nav .shell-home-handle { position: relative; min-width: min(120px, 34vw); border: 0; background: none; font-size: 0; touch-action: none; }
+.shell-home-handle::after {
+  content: "";
+  display: block;
+  height: 5px;
+  border-radius: 999px;
+  background: #fff;
+  box-shadow: 0 1px 5px #0009;
+}
+[data-desktop="android"] .shell-home-handle::after { height: 4px; width: 72%; margin-inline: auto; }
+[data-desktop="android"] [data-mode="windows"] .shell-window-card { border-radius: var(--radius-lg); }
+[data-mobile-shell] [data-mode="windows"] .shell-overlay-content {
+  grid-template-columns: none;
+  grid-auto-columns: min(265px, 76%);
+  grid-auto-flow: column;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory;
+  padding: var(--space-1);
+}
+[data-mobile-shell] .shell-window-card { scroll-snap-align: center; }
+[data-mobile-shell] .shell-window-card > :first-child { min-height: min(42dvh, 300px); }
+.shell-folder-icons { display: grid; grid-template-columns: repeat(2, 1fr); gap: 2px; padding: 4px; border-radius: 10px; background: var(--shell-selection); }
+.shell-home .shell-folder-icons .app-icon { --size: 15px; }
+[data-mode="folder"] .shell-overlay-content { grid-template-columns: repeat(auto-fit, minmax(72px, 1fr)); }
+[data-mode="folder"] .shell-overlay-content .shell-button { display: grid; justify-items: center; gap: var(--space-2); }
+[data-mode="folder"] .app-icon { --size: 36px; }
+@media (max-width: 600px) {
+  [data-desktop="gnome"] .menubar { grid-template-columns: minmax(0, 1fr) auto auto; }
+  [data-desktop="gnome"] .calendar-tile { display: inline; }
+  [data-mobile-shell] .shell-clock-slot .desktop-clock { max-width: 90px; overflow: hidden; text-overflow: ellipsis; }
+  [data-desktop="win2k"] .menubar > .dock { padding-inline: 0; }
 }
