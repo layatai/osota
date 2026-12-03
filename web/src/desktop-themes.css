@@ -1,0 +1,145 @@
+/* Desktop presets inspired by Unkernel's theme switcher. No upstream artwork or runtime. */
+:root[data-shell-color="auto"] { color-scheme: light dark; }
+:root[data-shell-color="dark"] { color-scheme: dark; }
+/* Apps keep their own palettes and native form controls. */
+.app-content, .os-dialog, .calendar-popover { color-scheme: light; }
+
+:root {
+  --shell-menu: light-dark(#f9f8f0, #272b2e);
+  --shell-launcher: light-dark(#f8f6efeb, #252a2eea);
+  --shell-text: light-dark(#252820, #f2f3ef);
+  --shell-muted: light-dark(#657062, #bac0ba);
+  --shell-line: light-dark(#e0e0d0, #50565b);
+  --shell-selection: light-dark(#e8ede1, #424b51);
+}
+:is(.menu-panel, .launcher) {
+  --ink: var(--shell-text);
+  --muted: var(--shell-muted);
+  --line: var(--shell-line);
+  color: var(--ink);
+  border-color: var(--line);
+  background-color: var(--shell-menu);
+}
+.launcher { background-color: var(--shell-launcher); }
+.menu-panel button:is(:hover, :focus-visible, [aria-current]):enabled { background: var(--shell-selection); color: var(--ink); }
+[data-shell-color="dark"] .desktop-window:not([data-app="terminal"]) {
+  --window-head: #303638;
+  --window-head-ink: #f2f3ef;
+  --window-head-line: #535b5e;
+}
+@media (prefers-color-scheme: dark) {
+  [data-shell-color="auto"] .desktop-window:not([data-app="terminal"]) {
+    --window-head: #303638;
+    --window-head-ink: #f2f3ef;
+    --window-head-line: #535b5e;
+  }
+}
+
+[data-desktop="gnome"] {
+  --menubar-height: 32px;
+  --window-header: 38px;
+  --radius-lg: 12px;
+  --radius-xl: 20px;
+}
+[data-desktop="gnome"] :is(.menubar, .dock) { background: #242426; color: #f6f5f4; }
+[data-desktop="gnome"] .menubar { border-bottom-color: #ffffff24; }
+[data-desktop="gnome"] .dock { padding-inline: var(--space-2); }
+[data-desktop="gnome"] .dock-item[data-active="true"] { background: #ffffff24; }
+[data-desktop="gnome"] .window-control { border-radius: 50%; background: #a0a0a032; }
+[data-desktop="gnome"] .launcher { border-radius: 24px; }
+
+/* Keep command and status controls in the same DOM. Bottom panels open upward. */
+:is([data-desktop="kde"], [data-desktop="win2k"]) body { grid-template-rows: auto minmax(0, 1fr) auto; }
+:is([data-desktop="kde"], [data-desktop="win2k"]) #connection-status { grid-row: 1; }
+:is([data-desktop="kde"], [data-desktop="win2k"]) .desktop { grid-row: 2; }
+:is([data-desktop="kde"], [data-desktop="win2k"]) .menubar { grid-row: 3; border-block: 1px solid var(--shell-line); }
+:is([data-desktop="kde"], [data-desktop="win2k"]) .menubar .menu-panel { top: auto; bottom: calc(100% + 6px); }
+:is([data-desktop="kde"], [data-desktop="win2k"]) :is(.menubar, .dock) {
+  color: var(--shell-text);
+  background: var(--shell-menu);
+}
+:is([data-desktop="kde"], [data-desktop="win2k"]) :is(.menubar-icon, .menubar-calendar, summary):is(:hover, [aria-expanded="true"]) {
+  background: var(--shell-selection);
+}
+[data-desktop="kde"] {
+  --menubar-height: 30px;
+  --window-header: 32px;
+  --radius-lg: 7px;
+  --radius-xl: 12px;
+}
+[data-desktop="kde"] .dock { border-color: var(--shell-line); }
+[data-desktop="kde"] .dock-item[data-active="true"] { background: var(--shell-selection); }
+[data-desktop="kde"] .dock-item[data-open="true"]::after { border-radius: 0; background: currentColor; }
+[data-desktop="kde"] .window-control--close:hover { background: #b93549; color: #fff; }
+
+[data-desktop="win2k"] {
+  --menubar-height: 28px;
+  --window-header: 26px;
+  --shell-menu: light-dark(#d4d0c8, #353a3e);
+  --shell-launcher: var(--shell-menu);
+  --radius-sm: 0px;
+  --radius-md: 0px;
+  --radius-lg: 0px;
+  --radius-xl: 0px;
+}
+[data-desktop="win2k"] :is(.dock, .desktop-window, .launcher, .menu-panel) {
+  border-radius: 0;
+  box-shadow: inset 1px 1px #fff8, inset -1px -1px #0008, 1px 3px 8px #0006;
+}
+[data-desktop="win2k"] .dock {
+  left: 0; right: 0; bottom: 0;
+  transform: none;
+  max-width: none;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+[data-desktop="win2k"] .dock-item {
+  display: flex;
+  align-items: center;
+  flex: none;
+  width: auto;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--shell-line);
+  border-radius: 0;
+  box-shadow: inset 1px 1px #fff9, inset -1px -1px #0005;
+}
+[data-desktop="win2k"] .dock-label {
+  position: static;
+  padding: 0;
+  opacity: 1;
+  translate: none;
+  color: inherit;
+  background: none;
+  box-shadow: none;
+}
+[data-desktop="win2k"] .dock-item .app-icon { --size: calc(var(--dock-icon) * .5); border-radius: 1px; }
+[data-desktop="win2k"] .dock-item[data-open="true"]::after { content: none; }
+[data-desktop="win2k"] .dock-item[data-active="true"] { background: var(--shell-selection); box-shadow: inset 1px 1px #0006; }
+[data-desktop="win2k"] .window-header { background: linear-gradient(90deg, #59616c, #7b828c); color: #fff; }
+[data-desktop="win2k"] [data-focused] .window-header { background: linear-gradient(90deg, #10246b, #2c6cb1); }
+[data-desktop="win2k"] .window-control { border-radius: 0; background: #d4d0c8; color: #282828; box-shadow: inset 1px 1px #fff, inset -1px -1px #696969; opacity: 1; }
+
+[data-desktop="ios"] { --menubar-height: 32px; --radius-lg: 18px; --radius-xl: 24px; }
+[data-desktop="android"] { --menubar-height: 30px; --radius-lg: 14px; --radius-xl: 22px; }
+[data-desktop="ios"] .dock { background: light-dark(#f6f8f4df, #343742e8); color: var(--shell-text); }
+[data-desktop="android"] .dock { background: light-dark(#e3ebd7, #344139); color: var(--shell-text); }
+[data-desktop="ios"] .dock-item .app-icon { border-radius: 23%; }
+[data-desktop="android"] .dock-item .app-icon { border-radius: 50%; }
+:is([data-desktop="ios"], [data-desktop="android"]) .dock-item[data-active="true"] { background: var(--shell-selection); }
+:is([data-desktop="ios"], [data-desktop="android"]) .dock-item[data-open="true"]::after { background: currentColor; }
+:is([data-desktop="ios"], [data-desktop="android"]) .dock-label {
+  color: var(--shell-text);
+  background: var(--shell-menu);
+}
+:is([data-desktop="ios"], [data-desktop="android"]) .launcher { border-radius: var(--radius-xl); }
+[data-compact]:not([data-desktop="osota"]) { --menubar-height: 40px; }
+[data-compact]:is([data-desktop="ios"], [data-desktop="android"]) .launcher[open] {
+  margin: auto auto max(var(--space-2), env(safe-area-inset-bottom));
+  max-height: calc(var(--keyboard-height, 100dvh) - var(--space-4));
+}
+:is([data-desktop="ios"], [data-desktop="android"])[data-reduce-transparency] .dock { background: var(--shell-menu); }
+[data-reduce-transparency] .launcher { background: var(--shell-menu); }
+.settings-section-picker.ui-picker { display: none; }
+@container ui-split (max-width: 420px) {
+  .settings-section-picker.ui-picker { display: block; align-self: stretch; margin-bottom: var(--space-2); }
+}

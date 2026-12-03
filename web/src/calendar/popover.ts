@@ -293,7 +293,9 @@ function show(anchor: HTMLElement) {
   document.body.append(root)
   const mounted = mount(root, view)
   const rect = anchor.getBoundingClientRect()
-  root.style.top = `${Math.round(rect.bottom + 6)}px`
+  if (rect.bottom + root.offsetHeight + 6 > window.innerHeight && rect.top > window.innerHeight / 2) {
+    root.style.bottom = `${Math.round(window.innerHeight - rect.top + 6)}px`
+  } else root.style.top = `${Math.round(rect.bottom + 6)}px`
   root.style.right = `${Math.max(8, Math.round(window.innerWidth - rect.right))}px`
   anchor.setAttribute('aria-expanded', 'true')
 
