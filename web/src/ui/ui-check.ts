@@ -9,6 +9,7 @@ import {
 } from "./index";
 import { appIcon } from "../icons";
 import { bindMenuBar } from "../menu-bar";
+import { applyDesktopSettings, defaultDesktopSettings, loadDesktopSettings, saveDesktopSettings } from "../desktop-settings";
 
 const results: Record<string, boolean> = {};
 {
@@ -265,6 +266,25 @@ results.disposeStopsUpdates = detached.textContent === "n=4" && !host.contains(e
   press("Escape");
   results.menuBarRestoresFocus = !details[1].open && edit.getAttribute("aria-expanded") === "false" && document.activeElement === edit;
   bar.remove();
+}
+
+// Saved layouts only change the shell and invalid names fall back to Osota.
+{
+  const key = "osota.desktop", saved = localStorage.getItem(key);
+  try {
+    saveDesktopSettings({ ...defaultDesktopSettings, desktopStyle: "kde", shellColor: "auto" });
+    const root = document.documentElement;
+    const prefs = loadDesktopSettings();
+    results.desktopThemeAppliedAndSaved = root.dataset.desktop === "kde" && root.dataset.shellColor === "auto" &&
+      prefs.desktopStyle === "kde" && prefs.shellColor === "auto";
+    localStorage.setItem(key, JSON.stringify({ desktopStyle: "constructor", shellColor: "unknown" }));
+    const invalid = loadDesktopSettings();
+    results.desktopThemeRejectsInvalidNames = invalid.desktopStyle === "osota" && invalid.shellColor === "light";
+  } finally {
+    if (saved === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, saved);
+    applyDesktopSettings();
+  }
 }
 
 (window as unknown as { uiCheck: unknown }).uiCheck = results;

@@ -4,6 +4,7 @@ import { bindContextMenu, type MenuItem } from "./context-menu";
 import "./style.css";
 import "./apps.css";
 import "./ui/ui.css";
+import "./desktop-themes.css";
 import { appIcon, remoteAppIcon } from "./icons";
 import { modalStack } from "./window-modal";
 import { formatPattern, loadSettings } from "./calendar/format";

@@ -159,6 +159,10 @@ The menu bar follows macOS: the **Osota** menu (Search Apps… and the app list)
 - **Keyboard:** Tab enters the bar. Left and Right switch titles; Up and Down move between enabled commands. Enter or Space chooses a command, and Escape closes the menu and returns to its title.
 - **Shortcuts Chrome won't hand to the page:** ⌘N, ⌘T and ⌘W are reserved, so menus avoid them. Examples: New Note has no shortcut, and New Folder is ⇧⌘N.
 
+## Desktop appearance
+
+**Settings → Appearance** switches the desktop chrome between Osota, GNOME, KDE Plasma, Windows 2000, iOS, and Android presets, inspired by [Unkernel’s desktop picker](https://github.com/pithings/unkernel/tree/32d1e791f30ba0cd97d3dbe7244c3df545bdad47/web/src/themes). The presets use the same Osota menus, Dock, windows and launcher. The style and Auto/Light/Dark chrome setting are saved in this browser and do not restart apps or change their content palettes. KDE Plasma and Windows 2000 place the command and status bar at the bottom. No upstream assets, guest kernel, or framework are required.
+
 ## Migration status
 
 | App | State |

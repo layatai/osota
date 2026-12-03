@@ -1,8 +1,8 @@
 // System Settings, on Osota UI. Every change applies immediately, as on macOS.
 import { formatPattern, loadSettings as loadCalendarSettings, saveSettings as saveCalendarSettings, type CalendarSettings } from '../calendar/format'
 import {
-  defaultDesktopSettings, loadDesktopSettings, saveDesktopSettings, wallpapers, type DesktopSettings, type Wallpaper,
-  loadWebApps, parseWebApp, saveWebApps, webAppsEvent,
+  defaultDesktopSettings, desktopStyles, loadDesktopSettings, saveDesktopSettings, shellColors, wallpapers,
+  type DesktopSettings, type DesktopStyle, type ShellColor, type Wallpaper, loadWebApps, parseWebApp, saveWebApps, webAppsEvent,
 } from '../desktop-settings'
 import { defaultSettings as defaultCalendarSettings } from '../calendar/format'
 import { request, type AppContext, type AppInstance } from '../shared'
@@ -126,6 +126,12 @@ export function mount(host: HTMLElement, _context: AppContext): AppInstance {
   const appearance = () => VStack({ alignment: 'leading', spacing: 16 },
     heading('Appearance'),
     Form(
+      Section('Desktop',
+        LabeledContent('Desktop style', Picker('Desktop style', bind(() => desktop.value.desktopStyle,
+          value => setDesktop({ desktopStyle: value as DesktopStyle })), Object.entries(desktopStyles).map(([value, label]) => ({ value, label })))),
+        LabeledContent('Chrome appearance', Picker('Chrome appearance', bind(() => desktop.value.shellColor,
+          value => setDesktop({ shellColor: value as ShellColor })), Object.entries(shellColors).map(([value, label]) => ({ value, label })))),
+      ).className('settings-group'),
       Section('Accent colour',
         HStack({ spacing: 10 },
           ...accents.map(accent => Button(Text(''), () => setDesktop({ accent: accent.value }))
@@ -317,6 +323,8 @@ export function mount(host: HTMLElement, _context: AppContext): AppInstance {
   ).accessibilityLabel('Settings').padding(8)
 
   const detail = ScrollView('vertical',
+    Picker('Settings section', bind(() => pane.value, id => selectPane(id as Pane)),
+      panes.map(({ id: value, label }) => ({ value, label }))).className('settings-section-picker'),
     ...panes.map(item => pages[item.id]().hidden(() => pane.value !== item.id).frame({ maxWidth: Infinity })),
   ).padding(20).frame({ maxWidth: Infinity, maxHeight: Infinity })
 
