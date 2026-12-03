@@ -9,6 +9,7 @@ import { modalStack } from "./window-modal";
 import { formatPattern, loadSettings } from "./calendar/format";
 import { applyDesktopSettings, loadWebApps, parseWebApp, webAppsEvent, webAppsKey } from "./desktop-settings";
 import { ariaShortcut, formatShortcut } from "./keyboard-shortcut";
+import { bindMenuBar } from "./menu-bar";
 import { fitBounds, layoutBounds, snapTarget, windowLayouts, type Bounds, type WindowLayout } from "./window-layout";
 
 applyDesktopSettings();
@@ -65,6 +66,8 @@ space.append(snapPreview);
 const appLinks = document.querySelector<HTMLElement>("#app-links")!;
 const windowLinks = document.querySelector<HTMLElement>("#window-links")!;
 const appMenus = document.querySelector<HTMLElement>("#app-menus")!;
+const commandBar = document.querySelector<HTMLElement>('[role="menubar"]')!;
+const menuBar = bindMenuBar(commandBar, closeStatusMenus);
 const dockButtons = new Map<string, HTMLButtonElement>();
 const context: AppContext = {
   openApp: (name) => { void openApp(name); },
@@ -82,10 +85,15 @@ function button(label: string, action?: () => void): HTMLButtonElement {
   return element;
 }
 
-function closeMenus() {
-  document.querySelectorAll<HTMLDetailsElement>(".desktop-menu[open]").forEach((menu) => {
-    menu.open = false;
+function closeStatusMenus(except?: HTMLDetailsElement) {
+  document.querySelectorAll<HTMLDetailsElement>(".status-menu[open]").forEach(menu => {
+    if (menu !== except) menu.open = false;
   });
+}
+
+function closeMenus() {
+  menuBar.close();
+  closeStatusMenus();
 }
 
 // ---- Global menu bar ----------------------------------------------------------------------
@@ -129,9 +137,16 @@ const editMenu: CommandMenu = {
 
 function menuItems(items: Command[]): HTMLElement[] {
   return items.map((command) => {
-    if (!command) return Object.assign(document.createElement("div"), { className: "context-menu-divider" });
+    if (!command) {
+      const separator = document.createElement("div");
+      separator.className = "context-menu-divider";
+      separator.setAttribute("role", "separator");
+      return separator;
+    }
     const item = button(command.label, () => run(command));
     item.className = "menu-item";
+    item.setAttribute("role", "menuitem");
+    item.tabIndex = -1;
     item.disabled = Boolean(command.disabled?.());
     if (command.danger) item.classList.add("context-menu-danger");
     const label = document.createElement("span");
@@ -147,20 +162,6 @@ function menuItems(items: Command[]): HTMLElement[] {
   });
 }
 
-function bindMenu(menu: HTMLDetailsElement, items?: () => Command[]) {
-  menu.addEventListener("toggle", () => {
-    if (!menu.open) return;
-    if (items) menu.querySelector(".menu-panel")!.replaceChildren(...menuItems(items()));
-    document.querySelectorAll<HTMLDetailsElement>(".desktop-menu[open]").forEach((other) => {
-      if (other !== menu) other.open = false;
-    });
-  });
-  // Like macOS: once one menu is open, hovering another title switches to it.
-  menu.querySelector("summary")!.addEventListener("pointerenter", (event) => {
-    if (event.pointerType === "mouse" && !menu.open && document.querySelector(".desktop-menu[open]")) menu.open = true;
-  });
-}
-
 function makeMenu(title: string, items: () => Command[], bold = false): HTMLDetailsElement {
   const menu = document.createElement("details");
   menu.className = "desktop-menu";
@@ -170,7 +171,7 @@ function makeMenu(title: string, items: () => Command[], bold = false): HTMLDeta
   const panel = document.createElement("div");
   panel.className = "menu-panel";
   menu.append(summary, panel);
-  bindMenu(menu, items);
+  menuBar.register(menu, () => panel.replaceChildren(...menuItems(items())));
   return menu;
 }
 
@@ -197,6 +198,7 @@ function renderMenus() {
   renderedInstance = active?.instance;
   appMenus.replaceChildren(...activeMenus().map((menu, i) => makeMenu(menu.title,
     () => activeMenus().find(current => current.title === menu.title)?.items ?? [], i === 0)));
+  menuBar.sync();
 }
 
 function layoutCommands(win: DesktopWindow): Command[] {
@@ -212,7 +214,7 @@ const textEditingKeys = new Set(["x", "c", "v", "a", "z", "backspace"]);
 // Shortcuts from the focused app's menus. Capture phase so they work inside Terminal and editors too.
 document.addEventListener("keydown", (event) => {
   if (!active || event.defaultPrevented || document.querySelector("dialog[open]")) return;
-  if (!(event.target instanceof Node) || !(active.element.contains(event.target) || event.target === document.body)) return;
+  if (!(event.target instanceof Node) || !(active.element.contains(event.target) || commandBar.contains(event.target) || event.target === document.body)) return;
   const menus = activeMenus();
   if (event.ctrlKey && event.altKey) menus.push({ title: "Window", items: layoutCommands(active) });
   for (const menu of menus) {
@@ -259,6 +261,8 @@ function syncWindowState() {
     const name = win.label;
     const item = button(name, () => { closeMenus(); focusWindow(win, true); });
     item.textContent = name;
+    item.setAttribute("role", "menuitem");
+    item.tabIndex = -1;
     if (activeGroup.has(win)) item.setAttribute("aria-current", "true");
     return item;
   }));
@@ -718,11 +722,19 @@ for (const name of names) {
 
   const item = button(label, () => { closeMenus(); void openApp(name); });
   item.textContent = label;
+  item.setAttribute("role", "menuitem");
+  item.tabIndex = -1;
   appLinks.append(item);
 }
 
 appLinks.prepend(...menuItems([{ label: "Search Apps…", shortcut: { key: "k", modifiers: ["command"] }, native: true, action: () => openLauncher() }, null]));
-for (const menu of document.querySelectorAll<HTMLDetailsElement>(".desktop-menu")) bindMenu(menu);
+for (const menu of commandBar.querySelectorAll<HTMLDetailsElement>(".desktop-menu")) menuBar.register(menu);
+menuBar.sync();
+for (const menu of document.querySelectorAll<HTMLDetailsElement>(".status-menu")) menu.addEventListener("toggle", () => {
+  if (!menu.open) return;
+  menuBar.close();
+  closeStatusMenus(menu);
+});
 function loadStatusMenu(id: string, load: (menu: HTMLDetailsElement) => Promise<void>) {
   const menu = document.querySelector<HTMLDetailsElement>(id)!;
   menu.addEventListener("toggle", () => {
@@ -739,7 +751,7 @@ document.addEventListener("pointerdown", (event) => {
 });
 document.addEventListener("keydown", (event) => {
   if (event.key !== "Escape") return;
-  const open = document.querySelector<HTMLDetailsElement>(".desktop-menu[open]");
+  const open = document.querySelector<HTMLDetailsElement>(".status-menu[open]");
   if (!open) return;
   open.open = false;
   open.querySelector("summary")?.focus();
@@ -946,6 +958,7 @@ function syncCompactLayout() {
   sizeForKeyboard();
   closeMenus();
   syncWindowState();
+  menuBar.sync();
 }
 compact.addEventListener("change", syncCompactLayout);
 window.visualViewport?.addEventListener("resize", sizeForKeyboard);

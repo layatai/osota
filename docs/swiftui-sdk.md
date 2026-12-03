@@ -152,10 +152,11 @@ For a unified window title bar, Osota’s `Toolbar(...)` view lets an app mount 
 The menu bar follows macOS: the **Osota** menu (Search Apps… and the app list), then the focused app's **bold name** menu (Hide, Close), then the app's own menus, then **Edit** and **Window**.
 - **How apps declare menus:** with SwiftUI's `CommandMenu`. The commands go on `AppInstance.commands` as plain data (`Command` / `CommandMenu` in `shared.ts`), so `main.ts` renders them without importing the SDK.
 - **When items are read:** each time a menu opens, so disabled states are always current.
-- **Shortcuts:** they run while focus is in that app's window. A disabled command leaves the key to the browser, so ⌘⌫ still deletes text in a field.
+- **Shortcuts:** app commands run while focus is in the app's window or the command menu bar. Disabled text-editing commands leave keys such as ⌘⌫ to the browser.
 - **Default Edit menu:** Undo, Redo, Cut, Copy, Paste and Select All, left to the browser's native keys. An app can replace it: Files uses the Edit menu for file copy and paste, and Calculator for copying the result.
 - **Shortcut labels:** `KeyboardShortcutLabel({ key: 'ArrowLeft', modifiers: ['control', 'option'] })` uses the same symbols as the menu bar. Pass a function to update it from state, or use it as the value in `LabeledContent`.
-- **Hovering:** once one menu is open, moving the pointer to another title switches to it.
+- **Pointer:** click a title to toggle its menu, or press and drag to a command and release. Once a menu is open, hovering another command menu switches to it.
+- **Keyboard:** Tab enters the bar. Left and Right switch titles; Up and Down move between enabled commands. Enter or Space chooses a command, and Escape closes the menu and returns to its title.
 - **Shortcuts Chrome won't hand to the page:** ⌘N, ⌘T and ⌘W are reserved, so menus avoid them. Examples: New Note has no shortcut, and New Folder is ⇧⌘N.
 
 ## Migration status

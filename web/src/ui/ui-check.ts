@@ -8,6 +8,7 @@ import {
   Text, TextEditor, TextField, Toggle, ToolbarItem, ToolbarItemGroup, VStack, type Tab,
 } from "./index";
 import { appIcon } from "../icons";
+import { bindMenuBar } from "../menu-bar";
 
 const results: Record<string, boolean> = {};
 {
@@ -241,6 +242,29 @@ results.disposeStopsUpdates = detached.textContent === "n=4" && !host.contains(e
   }
   results.unusedComponentsRender = failed.length === 0;
   if (failed.length) console.warn("render smoke failed:", failed);
+}
+
+// Command-menu keyboard focus stays in the bar and skips disabled actions.
+{
+  const bar = document.createElement("nav");
+  bar.innerHTML = '<details class="desktop-menu"><summary>File</summary><div class="menu-panel"><button role="menuitem" disabled>Save</button><button role="menuitem">Close</button></div></details>' +
+    '<details class="desktop-menu"><summary>Edit</summary><div class="menu-panel"><button role="menuitem">Undo</button></div></details>';
+  host.append(bar);
+  const menuBar = bindMenuBar(bar, () => {});
+  const details = [...bar.querySelectorAll("details")];
+  let reads = 0;
+  details.forEach(menu => menuBar.register(menu, () => { reads++; }));
+  menuBar.sync();
+  const [file, edit] = bar.querySelectorAll("summary");
+  const press = (key: string) => document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+  file.focus();
+  press("ArrowDown");
+  results.menuBarSkipsDisabled = details[0].open && document.activeElement?.textContent === "Close";
+  press("ArrowRight");
+  results.menuBarSwitches = !details[0].open && details[1].open && document.activeElement === edit && reads === 2;
+  press("Escape");
+  results.menuBarRestoresFocus = !details[1].open && edit.getAttribute("aria-expanded") === "false" && document.activeElement === edit;
+  bar.remove();
 }
 
 (window as unknown as { uiCheck: unknown }).uiCheck = results;
