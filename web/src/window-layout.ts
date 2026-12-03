@@ -33,14 +33,17 @@ export const windowLayouts: readonly (readonly LayoutAction[])[] = [
   ],
 ];
 
-export function fitBounds(area: Bounds, bounds: Bounds, minWidth: number, minHeight: number): Bounds {
+export function fitBounds(area: Bounds, bounds: Bounds, minWidth: number, minHeight: number, mode: "contained" | "floating" = "contained"): Bounds {
   // Fit the app minimum unless the work area itself is smaller.
   const width = Math.trunc(Math.min(area.width, Math.max(minWidth, bounds.width)));
   const height = Math.trunc(Math.min(area.height, Math.max(minHeight, bounds.height)));
+  // Keep a draggable strip above the Dock, even for the taller unified title bars.
+  const visibleWidth = mode === "floating" ? Math.min(width, 128) : width;
+  const visibleHeight = mode === "floating" ? Math.min(height, 52) : height;
   return {
     width, height,
-    x: Math.trunc(Math.max(area.x, Math.min(bounds.x, area.x + area.width - width))),
-    y: Math.trunc(Math.max(area.y, Math.min(bounds.y, area.y + area.height - height))),
+    x: Math.trunc(Math.max(area.x + visibleWidth - width, Math.min(bounds.x, area.x + area.width - visibleWidth))),
+    y: Math.trunc(Math.max(area.y, Math.min(bounds.y, area.y + area.height - visibleHeight))),
   };
 }
 
