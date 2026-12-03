@@ -8,7 +8,8 @@ import "./desktop-themes.css";
 import { appIcon, remoteAppIcon } from "./icons";
 import { modalStack } from "./window-modal";
 import { formatPattern, loadSettings } from "./calendar/format";
-import { applyDesktopSettings, loadWebApps, parseWebApp, webAppsEvent, webAppsKey } from "./desktop-settings";
+import { applyDesktopSettings, desktopSettingsEvent, loadDesktopSettings, loadWebApps, parseWebApp, webAppsEvent, webAppsKey } from "./desktop-settings";
+import { bindDesktopShell, isMobileShell, shellNames, type ShellApp } from "./desktop-shell";
 import { ariaShortcut, formatShortcut } from "./keyboard-shortcut";
 import { bindMenuBar } from "./menu-bar";
 import { fitBounds, layoutBounds, snapTarget, windowLayouts, type Bounds, type WindowLayout } from "./window-layout";
@@ -254,6 +255,7 @@ function syncWindowState() {
     win.minimize.hidden = win.maximize.hidden = win.resize.hidden = modal;
   }
   renderMenus();
+  desktopShell.refreshWindows();
   windowLinks.replaceChildren(...(active && !modalParent(active) ? menuItems([
     { label: "Minimize", action: () => active?.minimize.click() },
     ...layoutCommands(active),
@@ -286,6 +288,7 @@ function syncWindowState() {
 }
 
 function focusWindow(win: DesktopWindow, focusContent = false) {
+  desktopShell.exitHome();
   const group = modalStack(windows, win);
   const top = group.at(-1)!;
   focusContent ||= top !== win;
@@ -322,7 +325,8 @@ function focusNext(previous: DesktopWindow) {
   if (next) focusWindow(next, true);
   else {
     syncWindowState();
-    (dockButtons.get(previous.key) ?? dockButtons.get("files"))?.focus();
+    if (isMobileShell(loadDesktopSettings().desktopStyle)) desktopShell.showHome();
+    else (dockButtons.get(previous.key) ?? dockButtons.get("files"))?.focus();
   }
 }
 
@@ -639,7 +643,7 @@ const openRemoteWindow: OpenRemoteWindow = (key, appearance, size, content, inst
     });
   }
   win.host.append(content);
-  const shortcut = button(label, () => { closeMenus(); focusWindow(win, true); });
+  const shortcut = button(label, () => { if (!minimizeFromTaskbar(win)) focusWindow(win, true); });
   shortcut.className = "dock-item";
   shortcut.setAttribute("data-remote-dock", "");
   shortcut.title = label;
@@ -704,10 +708,19 @@ function windowActions(win: DesktopWindow): MenuItem[] {
   ];
 }
 
+function minimizeFromTaskbar(win?: DesktopWindow): boolean {
+  closeMenus();
+  const style = document.documentElement.dataset.desktop;
+  if (!win || win !== active || (style !== "kde" && style !== "win2k") || modalParent(win)) return false;
+  win.minimize.click();
+  return true;
+}
+
 for (const name of names) {
   const label = apps[name].label;
-  const shortcut = button(label, () => { closeMenus(); void openApp(name); });
+  const shortcut = button(label, () => { if (!minimizeFromTaskbar(windows.get(name))) void openApp(name); });
   shortcut.className = "dock-item";
+  shortcut.dataset.shellApp = name;
   const caption = document.createElement("span");
   caption.className = "dock-label";
   caption.textContent = label;
@@ -761,9 +774,11 @@ document.addEventListener("keydown", (event) => {
 const launcher = document.querySelector<HTMLDialogElement>("#launcher")!;
 const launcherInput = document.querySelector<HTMLInputElement>("#launcher-input")!;
 const launcherResults = document.querySelector<HTMLUListElement>("#launcher-results")!;
-type LauncherApp = { label: string; icon: () => HTMLElement; open?: () => void; isOpen?: () => boolean; hint?: string };
+type LauncherApp = { id?: AppName; label: string; icon: () => HTMLElement; open?: () => void; isOpen?: () => boolean; hint?: string };
+type LauncherGroup = "apps" | "favorites" | "places";
 type CatalogApp = { label: string; url?: string; native?: boolean };
-const builtInApps: LauncherApp[] = names.map((name) => ({
+const builtInApps: (LauncherApp & ShellApp)[] = names.map((name) => ({
+  id: name,
   label: apps[name].label,
   icon: () => appIcon(name),
   open: () => { void openApp(name); },
@@ -778,6 +793,26 @@ let installedApps: LauncherApp[] = [];
 let loadingCatalog: Promise<void> | undefined;
 let matches: LauncherApp[] = [];
 let selected = 0;
+let launcherGroup: LauncherGroup = "apps";
+const launcherGroups = document.createElement("div");
+launcherGroups.className = "launcher-groups";
+launcherGroups.setAttribute("role", "group");
+launcherGroups.setAttribute("aria-label", "Launcher sections");
+launcherInput.before(launcherGroups);
+const pinAction = button("Pin app", () => {
+  const id = matches[selected]?.id;
+  if (!id) return;
+  desktopShell.togglePin(id);
+  renderLauncher();
+  if (pinAction.hidden) launcherInput.focus();
+});
+pinAction.className = "launcher-pin";
+launcher.append(pinAction);
+const places: LauncherApp[] = ["files", "settings"].map(id => {
+  const app = builtInApps.find(app => app.id === id)!;
+  return { label: app.label, icon: app.icon, open: app.open };
+});
+places.push({ label: "Tailscale status", icon: () => appIcon("settings"), open: () => document.querySelector<HTMLElement>("#tailscale-menu summary")?.click() });
 
 function openWebsite(url: string) {
   window.open(url, "_blank", "noopener,noreferrer");
@@ -816,8 +851,10 @@ function renderLauncher() {
   const remote = Array.from(remoteApps.values()).flat();
   const approvedLabels = new Set(remote.map((app) => app.label.toLowerCase()));
   const catalog = installedApps.filter((app) => !approvedLabels.has(app.label.toLowerCase()));
-  matches = [...builtInApps, ...remote, ...webApps, ...catalog]
-    .filter((app) => score(app) >= 0)
+  const apps = launcherGroup === "places" ? places : launcherGroup === "favorites" && !query
+    ? builtInApps.filter(app => desktopShell.pins.includes(app.id))
+    : [...builtInApps, ...remote, ...webApps, ...catalog];
+  matches = apps.filter((app) => score(app) >= 0)
     .sort((a, b) => Number(!a.open) - Number(!b.open) || score(a) - score(b));
   selected = Math.min(selected, Math.max(0, matches.length - 1));
   launcherResults.replaceChildren(...matches.map((app, i) => {
@@ -834,26 +871,62 @@ function renderLauncher() {
     hint.className = "launcher-hint";
     hint.textContent = app.isOpen?.() ? "Open" : app.hint ?? "";
     option.append(app.icon(), label, hint);
-    option.addEventListener("pointermove", () => { if (selected !== i) { selected = i; renderLauncher(); } });
+    option.addEventListener("pointermove", (event) => { if (event.pointerType === "mouse" && selected !== i) { selected = i; renderLauncher(); } });
     option.addEventListener("click", () => launch(app));
     return option;
   }));
   if (!matches.length) {
     const empty = document.createElement("li");
     empty.className = "launcher-empty";
-    empty.textContent = "No matching apps";
+    empty.textContent = launcherGroup === "favorites" && !query ? "No pinned apps" : "No matching apps";
     launcherResults.append(empty);
   }
   if (matches.length) launcherInput.setAttribute("aria-activedescendant", `launcher-option-${selected}`);
   else launcherInput.removeAttribute("aria-activedescendant");
+  const id = matches[selected]?.id;
+  pinAction.hidden = !id || !["kde", "ios", "android"].includes(document.documentElement.dataset.desktop ?? "");
+  if (id) {
+    const label = `${desktopShell.pins.includes(id) ? "Unpin" : "Pin"} ${matches[selected].label}`;
+    pinAction.textContent = label;
+    pinAction.setAttribute("aria-label", label);
+  }
+}
+
+function selectLauncherGroup(group: LauncherGroup) {
+  launcherGroup = group;
+  launcherInput.value = "";
+  selected = 0;
+  for (const item of launcherGroups.querySelectorAll<HTMLButtonElement>("button[data-group]")) {
+    item.setAttribute("aria-pressed", String(item.dataset.group === group));
+  }
+  renderLauncher();
+}
+
+function prepareLauncher() {
+  const style = loadDesktopSettings().desktopStyle;
+  const groups = style === "kde" ? [["favorites", "Favorites"], ["apps", "Applications"], ["places", "Places"]] as const
+    : style === "win2k" ? [["apps", "Programs"], ["places", "Places"]] as const : [];
+  launcherGroups.replaceChildren(...groups.map(([id, label]) => {
+    const item = button(label, () => selectLauncherGroup(id));
+    item.textContent = label;
+    item.dataset.group = id;
+    return item;
+  }));
+  if (style === "win2k") {
+    const search = button("Search", () => { selectLauncherGroup("apps"); launcherInput.focus(); });
+    search.textContent = "Search";
+    const settings = button("Settings", () => { launcher.close(); void openApp("settings"); });
+    settings.textContent = "Settings";
+    launcherGroups.append(settings, search);
+  }
+  launcherGroups.hidden = !launcherGroups.childElementCount;
+  selectLauncherGroup(style === "kde" ? "favorites" : "apps");
 }
 
 function openLauncher() {
   if (launcher.open) return;
   closeMenus();
-  launcherInput.value = "";
-  selected = 0;
-  renderLauncher();
+  prepareLauncher();
   launcher.showModal();
   launcherInput.focus();
   loadingCatalog ??= request<CatalogApp[] | undefined>("/api/linux-apps").then((apps) => {
@@ -872,7 +945,8 @@ function launch(app: LauncherApp) {
   app.open();
 }
 
-document.querySelector("#launcher-button")!.addEventListener("click", openLauncher);
+const topLauncher = document.querySelector<HTMLButtonElement>("#launcher-button")!;
+topLauncher.addEventListener("click", openLauncher);
 const dockLauncher = button("Search Apps", openLauncher);
 dockLauncher.className = "dock-item";
 dockLauncher.setAttribute("aria-haspopup", "dialog");
@@ -882,6 +956,15 @@ launcherCaption.className = "dock-label";
 launcherCaption.textContent = "Apps";
 dockLauncher.append(appIcon("launcher"), launcherCaption);
 dock.prepend(dockLauncher);
+function labelLauncher() {
+  const theme = shellNames[loadDesktopSettings().desktopStyle];
+  dockLauncher.setAttribute("aria-label", theme.launcher);
+  topLauncher.setAttribute("aria-label", theme.launcher);
+  launcherCaption.textContent = theme.caption;
+  launcher.setAttribute("aria-label", theme.launcher === "Search Apps" ? "App launcher" : theme.launcher);
+}
+window.addEventListener(desktopSettingsEvent, labelLauncher);
+labelLauncher();
 // Capture phase so ⌘K works while Terminal or the editor has focus. Ctrl+K is left alone: it is kill-line in the shell.
 document.addEventListener("keydown", (event) => {
   if (event.metaKey && !event.ctrlKey && !event.altKey && event.key.toLowerCase() === "k") {
@@ -917,9 +1000,18 @@ bindContextMenu(workspaceShortcut, "Workspace", () => [
   { label: "Open Files", action: () => void openApp("files") },
 ]);
 const desktop = document.querySelector<HTMLElement>(".desktop")!;
+const desktopShell = bindDesktopShell(desktop, space, {
+  apps: builtInApps, closeMenus, launchApps: openLauncher,
+  windows: () => [...windows.values()].filter(win => !modalParent(win)).sort((a, b) => b.z - a.z).map(win => ({
+    label: win.label, minimized: win.minimized,
+    icon: () => win.move.firstElementChild!.cloneNode(true) as HTMLElement,
+    open: () => focusWindow(win, true),
+    close: () => { focusWindow(win, true); win.close.click(); },
+  })),
+});
 desktop.tabIndex = 0;
 bindContextMenu(desktop, "Desktop", (clicked) =>
-  clicked.closest(".desktop-window, .dock, .workspace-shortcut") ? [] :
+  clicked.closest(".desktop-window, .dock, .workspace-shortcut, .shell-home, .shell-mobile-nav") ? [] :
     names.map((app) => ({ label: `Open ${apps[app].label}`, action: () => void openApp(app) })),
 );
 
@@ -975,8 +1067,11 @@ syncCompactLayout();
 view = { width: space.clientWidth, height: space.clientHeight };
 monitorConnection(document.querySelector("#connection-status")!);
 performance.mark("osota-interactive");
-void openApp("files", false);
-if (!compact.matches) void openApp("terminal", false);
+if (isMobileShell(loadDesktopSettings().desktopStyle)) desktopShell.showHome();
+else {
+  void openApp("files", false);
+  if (!compact.matches) void openApp("terminal", false);
+}
 if (["127.0.0.1", "localhost", "[::1]"].includes(location.hostname) && new URLSearchParams(location.search).has("remote-windows-demo")) {
   void import("./remote-windows").then(({ startRemoteWindows }) => startRemoteWindows(openRemoteWindow));
 } else {
